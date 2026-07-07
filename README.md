@@ -46,7 +46,7 @@ VITE_SUPABASE_ANON_KEY=tu-anon-key
 
 4. Reinicia `npm run dev`.
 
-Los pedidos usan el mismo UUID local y remoto (`upsert` con `ignoreDuplicates`) para evitar duplicados al reintentar.
+Los pedidos usan el mismo UUID local y remoto. El pedido se sube con `upsert` simple (permite que una cancelación actualice el `status` de una fila ya sincronizada); sus ítems, al ser inmutables de verdad, usan `upsert` con `ignoreDuplicates` para evitar duplicados al reintentar.
 
 ## Modelo de datos
 
@@ -59,8 +59,22 @@ Los pedidos usan el mismo UUID local y remoto (`upsert` con `ignoreDuplicates`) 
 
 ## Despliegue
 
-- **Frontend:** Vercel (`npm run build`, output `dist/`)
-- **Backend:** Supabase cloud
+No está desplegado todavía — requiere tus propias cuentas de Supabase y Vercel. Pasos para cuando quieras hacerlo:
+
+**Backend (Supabase):**
+1. Crea un proyecto en [supabase.com](https://supabase.com) (o `npx supabase login` + `npx supabase projects create` si prefieres el CLI).
+2. Corre `supabase/schema.sql` en el SQL Editor del proyecto.
+3. Copia la URL del proyecto y el `anon key` desde Project Settings → API.
+
+**Frontend (Vercel):**
+1. `npx vercel login` (abre el navegador para autenticarte).
+2. Desde la raíz del repo: `npx vercel` (o conecta el repo de GitHub desde el dashboard de Vercel para deploys automáticos por push).
+3. Configura las variables de entorno del proyecto en Vercel con los mismos valores de `.env.example`:
+   - `VITE_SUPABASE_URL`
+   - `VITE_SUPABASE_ANON_KEY`
+4. `npx vercel --prod` para el deploy de producción. Build command `npm run build`, output `dist/` (Vercel lo detecta automático por ser un proyecto Vite).
+
+Sin estas variables configuradas, la app sigue funcionando 100% offline con la cola local — solo no habrá sincronización remota hasta que las agregues (así lo indica la barra de estado).
 
 ## Decisiones de diseño
 
