@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="Caf�">
+  <rect width="96" height="96" rx="16" fill="#e8dfd3"/>
+  <rect x="28" y="36" width="40" height="28" rx="8" fill="#6f4e37"/>
+  <rect x="24" y="32" width="48" height="8" rx="4" fill="#c9bfb2"/>
+  <path d="M68 44h6a8 8 0 0 1 0 16h-6" fill="none" stroke="#6f4e37" stroke-width="4"/>
+</svg>

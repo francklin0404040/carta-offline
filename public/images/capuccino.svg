@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="Capuccino">
+  <rect width="96" height="96" rx="16" fill="#efe8dc"/>
+  <circle cx="48" cy="52" r="22" fill="#f5efe6" stroke="#c9bfb2" stroke-width="3"/>
+  <path d="M30 52c8-10 28-10 36 0" fill="none" stroke="#d8cfc2" stroke-width="4"/>
+  <rect x="34" y="28" width="28" height="10" rx="5" fill="#8b5a2b"/>
+</svg>

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="Croissant">
+  <rect width="96" height="96" rx="16" fill="#fff2d9"/>
+  <path d="M18 58c12-24 48-24 60 0" fill="none" stroke="#d49a3a" stroke-width="10" stroke-linecap="round"/>
+  <path d="M24 58c10-16 38-16 48 0" fill="none" stroke="#f0c56d" stroke-width="6" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="Empanada">
+  <rect width="96" height="96" rx="16" fill="#fff6ea"/>
+  <path d="M20 58c10-28 46-28 56 0" fill="#f0c56d" stroke="#d49a3a" stroke-width="3"/>
+  <path d="M48 30v28" stroke="#d49a3a" stroke-width="3"/>
+</svg>

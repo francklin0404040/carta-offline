@@ -1,0 +1,139 @@
+import { useCallback, useEffect, useState } from 'react'
+import type { CartLine, MenuItem } from './db/types'
+import { ensureMenuSeeded } from './services/menuService'
+import { useMenu } from './hooks/useMenu'
+import { useSyncStatus } from './hooks/useSyncStatus'
+import { runSync, startSyncEngine } from './sync/syncEngine'
+import { SyncStatusBar } from './components/SyncStatusBar'
+import { MenuList } from './components/MenuList'
+import { OrderPanel } from './components/OrderPanel'
+import { RecentOrders } from './components/RecentOrders'
+import './App.css'
+
+function App() {
+  const [ready, setReady] = useState(false)
+  const [bootError, setBootError] = useState<string | null>(null)
+  const [cartLines, setCartLines] = useState<CartLine[]>([])
+  const [ordersRefreshKey, setOrdersRefreshKey] = useState(0)
+
+  const syncStatus = useSyncStatus(ordersRefreshKey)
+  const { categories, itemsByCategory, loading, error } = useMenu()
+
+  useEffect(() => {
+    let cancelled = false
+
+    async function boot() {
+      try {
+        await ensureMenuSeeded()
+        if (!cancelled) {
+          setReady(true)
+        }
+      } catch (bootErr) {
+        if (!cancelled) {
+          setBootError(bootErr instanceof Error ? bootErr.message : 'Error al iniciar')
+        }
+      }
+    }
+
+    void boot()
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!ready) return
+    return startSyncEngine()
+  }, [ready])
+
+  const handleAddItem = useCallback((menuItem: MenuItem) => {
+    setCartLines((previous) => {
+      const existing = previous.find((line) => line.menuItem.id === menuItem.id)
+      if (existing) {
+        return previous.map((line) =>
+          line.menuItem.id === menuItem.id
+            ? { ...line, quantity: line.quantity + 1 }
+            : line,
+        )
+      }
+      return [...previous, { menuItem, quantity: 1 }]
+    })
+  }, [])
+
+  const handleDecreaseItem = useCallback((menuItemId: string) => {
+    setCartLines((previous) =>
+      previous
+        .map((line) =>
+          line.menuItem.id === menuItemId
+            ? { ...line, quantity: line.quantity - 1 }
+            : line,
+        )
+        .filter((line) => line.quantity > 0),
+    )
+  }, [])
+
+  const handleOrderCreated = useCallback(() => {
+    setCartLines([])
+    setOrdersRefreshKey((key) => key + 1)
+  }, [])
+
+  const handleRetrySync = useCallback(() => {
+    void runSync()
+  }, [])
+
+  if (bootError) {
+    return (
+      <main className="app app--centered">
+        <p className="form-error">{bootError}</p>
+      </main>
+    )
+  }
+
+  if (!ready || loading) {
+    return (
+      <main className="app app--centered">
+        <p>Cargando menú…</p>
+      </main>
+    )
+  }
+
+  if (error) {
+    return (
+      <main className="app app--centered">
+        <p className="form-error">{error}</p>
+      </main>
+    )
+  }
+
+  return (
+    <div className="app">
+      <SyncStatusBar status={syncStatus} onRetrySync={handleRetrySync} />
+
+      <main className="app__main">
+        <header className="hero">
+          <h1>Carta Offline</h1>
+          <p className="muted">
+            Menú y pedidos funcionan sin internet. Los pedidos se sincronizan solos al volver la conexión.
+          </p>
+        </header>
+
+        <div className="layout">
+          <MenuList
+            categories={categories}
+            itemsByCategory={itemsByCategory}
+            cartLines={cartLines}
+            onAddItem={handleAddItem}
+            onDecreaseItem={handleDecreaseItem}
+          />
+          <div className="sidebar">
+            <OrderPanel cartLines={cartLines} onOrderCreated={handleOrderCreated} />
+            <RecentOrders refreshKey={ordersRefreshKey} />
+          </div>
+        </div>
+      </main>
+    </div>
+  )
+}
+
+export default App
