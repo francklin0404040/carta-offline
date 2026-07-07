@@ -87,9 +87,12 @@ async function pushOrderToSupabase(order: Order, items: OrderItem[]): Promise<vo
     throw new Error('Supabase no está configurado. Agrega VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY.')
   }
 
+  // Sin ignoreDuplicates: un pedido ya sincronizado puede volver a subirse
+  // cuando se cancela (status pasa de 'active' a 'cancelled'), y el upsert
+  // debe actualizar esa fila en vez de ignorarla.
   const { error: orderError } = await supabase
     .from('orders')
-    .upsert(orderToRemoteRow(order), { onConflict: 'id', ignoreDuplicates: true })
+    .upsert(orderToRemoteRow(order), { onConflict: 'id' })
 
   if (orderError) {
     throw new Error(`Error al sincronizar pedido: ${orderError.message}`)

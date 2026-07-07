@@ -48,6 +48,24 @@ export async function createOrderLocally(input: CreateOrderInput): Promise<Order
   return order
 }
 
+export async function cancelOrderLocally(orderId: string): Promise<void> {
+  const order = await db.orders.get(orderId)
+  if (!order) {
+    throw new Error('El pedido no existe')
+  }
+  if (order.status === 'cancelled') {
+    return
+  }
+
+  const now = new Date().toISOString()
+  await db.orders.update(orderId, {
+    status: 'cancelled',
+    cancelledAt: now,
+    updatedAt: now,
+    synced: false,
+  })
+}
+
 export async function getRecentOrders(limit = 20): Promise<Order[]> {
   const orders = await db.orders.orderBy('createdAt').reverse().limit(limit).toArray()
   return orders

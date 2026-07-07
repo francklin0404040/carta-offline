@@ -73,10 +73,14 @@ function App() {
     )
   }, [])
 
-  const handleOrderCreated = useCallback(() => {
-    setCartLines([])
+  const handleOrdersChanged = useCallback(() => {
     setOrdersRefreshKey((key) => key + 1)
   }, [])
+
+  const handleOrderCreated = useCallback(() => {
+    setCartLines([])
+    handleOrdersChanged()
+  }, [handleOrdersChanged])
 
   const handleRetrySync = useCallback(() => {
     void runSync()
@@ -128,7 +132,7 @@ function App() {
           />
           <div className="sidebar">
             <OrderPanel cartLines={cartLines} onOrderCreated={handleOrderCreated} />
-            <RecentOrders refreshKey={ordersRefreshKey} />
+            <RecentOrders refreshKey={ordersRefreshKey} onOrderCancelled={handleOrdersChanged} />
           </div>
         </div>
       </main>

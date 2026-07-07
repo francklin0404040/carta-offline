@@ -284,3 +284,27 @@ body {
   background: #fff4df;
   color: #8a5a00;
 }
+
+.badge--cancelled {
+  background: #f3eef0;
+  color: #8a5a5a;
+}
+
+.order-row--cancelled {
+  opacity: 0.6;
+}
+
+.link-button {
+  border: none;
+  background: none;
+  padding: 0;
+  color: #a33d3d;
+  font-size: 0.8rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.link-button:disabled {
+  color: #b79a9a;
+  cursor: default;
+}

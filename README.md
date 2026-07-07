@@ -16,6 +16,7 @@ PWA offline-first para menú y pedidos de pequeños negocios de comida. Pensada 
 - Cola local con UUID generado en el cliente
 - Sincronización automática a Supabase cuando hay conexión (polling + eventos online/visibility)
 - Barra de estado con pedidos pendientes y resultado de sync
+- Cancelación de pedidos (única mutación permitida — nunca se editan ítems ya creados)
 
 ## Desarrollo local
 
@@ -61,9 +62,14 @@ Los pedidos usan el mismo UUID local y remoto (`upsert` con `ignoreDuplicates`) 
 - **Frontend:** Vercel (`npm run build`, output `dist/`)
 - **Backend:** Supabase cloud
 
+## Decisiones de diseño
+
+**Polling vs. Background Sync API:** se eligió polling (10s) + eventos `online`/`visibilitychange` + backoff exponencial en vez de la Background Sync API. Razón: Background Sync no existe en Safari/iOS (una porción grande de dispositivos en LatAm) y en los navegadores que sí la soportan el momento del disparo lo decide el sistema operativo, no la app, lo que la hace menos predecible. El polling es simple, funciona igual en todos los navegadores, y la sincronización de un pedido no necesita ocurrir en el milisegundo exacto en que vuelve la señal.
+
+**`business_id` desde el día 1:** todas las tablas (`categories`, `menu_items`, `orders`) tienen `business_id` desde el esquema inicial, aunque hoy solo exista un negocio demo. Agregar esa columna después implicaría backfill de cada fila y reescribir cada query. Para activar multi-tenant real en el futuro: agregar Supabase Auth, políticas RLS que filtren por `business_id` (vía `auth.jwt()` o una tabla de membresía usuario-negocio), y reemplazar la constante `DEMO_BUSINESS_ID` por el negocio del usuario autenticado.
+
 ## Próximos pasos sugeridos
 
 - Auth + RLS multi-tenant por `business_id`
 - Panel admin para editar menú
 - Display de cocina
-- Cancelación de pedidos offline
