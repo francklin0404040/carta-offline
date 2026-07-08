@@ -54,7 +54,15 @@ create index if not exists menu_items_category_id_idx on menu_items(category_id)
 -- Pedidos (inmutables: solo crear o cancelar, nunca editar)
 -- El id lo genera el cliente para idempotencia offline
 -- ---------------------------------------------------------------------------
-create type order_status as enum ('active', 'cancelled');
+do $$ begin
+  create type order_status as enum ('active', 'cancelled');
+exception when duplicate_object then null; end $$;
+
+-- Estado de cocina: ortogonal a status. El contenido del pedido es inmutable;
+-- este estado sí avanza (new -> preparing -> ready -> delivered) con LWW.
+do $$ begin
+  create type kitchen_status as enum ('new', 'preparing', 'ready', 'delivered');
+exception when duplicate_object then null; end $$;
 
 create table if not exists orders (
   id uuid primary key,
@@ -62,10 +70,14 @@ create table if not exists orders (
   table_number text not null,
   notes text,
   status order_status not null default 'active',
+  kitchen_status kitchen_status not null default 'new',
   cancelled_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- Por si la tabla orders ya existía de un deploy previo sin la columna.
+alter table orders add column if not exists kitchen_status kitchen_status not null default 'new';
 
 create index if not exists orders_business_id_idx on orders(business_id);
 create index if not exists orders_created_at_idx on orders(created_at desc);

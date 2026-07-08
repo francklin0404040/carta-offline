@@ -456,3 +456,76 @@ body {
 .admin-edit-form .field {
   margin-bottom: 0;
 }
+
+/* --- Display de cocina --- */
+.kitchen {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+@media (min-width: 700px) {
+  .kitchen {
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    align-items: start;
+  }
+}
+
+.kitchen-card {
+  border-left: 6px solid #c9bfb2;
+}
+
+.kitchen-card--new {
+  border-left-color: #8a5a00;
+}
+
+.kitchen-card--preparing {
+  border-left-color: #1e429f;
+}
+
+.kitchen-card--ready {
+  border-left-color: #1a5f4a;
+}
+
+.kitchen-card__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.kitchen-badge--new {
+  background: #fff4df;
+  color: #8a5a00;
+}
+
+.kitchen-badge--preparing {
+  background: #eaf2ff;
+  color: #1e429f;
+}
+
+.kitchen-badge--ready {
+  background: #e8f5ef;
+  color: #1a5f4a;
+}
+
+.kitchen-items {
+  list-style: none;
+  margin: 0.5rem 0;
+  padding: 0;
+}
+
+.kitchen-items li {
+  padding: 0.2rem 0;
+  font-size: 1.05rem;
+}
+
+.kitchen-qty {
+  font-weight: 700;
+}
+
+.kitchen-note {
+  margin: 0.5rem 0;
+  font-style: italic;
+  color: #5f6d66;
+}

@@ -3,15 +3,16 @@ import type { CartLine, MenuItem } from './db/types'
 import { ensureMenuSeeded } from './services/menuService'
 import { useMenu } from './hooks/useMenu'
 import { useSyncStatus } from './hooks/useSyncStatus'
-import { runSync, startSyncEngine, subscribeMenuChanges } from './sync/syncEngine'
+import { runSync, startSyncEngine, subscribeMenuChanges, subscribeOrderChanges } from './sync/syncEngine'
 import { SyncStatusBar } from './components/SyncStatusBar'
 import { MenuList } from './components/MenuList'
 import { OrderPanel } from './components/OrderPanel'
 import { RecentOrders } from './components/RecentOrders'
 import { MenuAdmin } from './components/MenuAdmin'
+import { KitchenDisplay } from './components/KitchenDisplay'
 import './App.css'
 
-type View = 'orders' | 'admin'
+type View = 'orders' | 'kitchen' | 'admin'
 
 function App() {
   const [ready, setReady] = useState(false)
@@ -62,6 +63,14 @@ function App() {
 
   const handleMenuChanged = useCallback(() => {
     setMenuRefreshKey((key) => key + 1)
+  }, [])
+
+  // El pull de pedidos avisa por aquí cuando trae pedidos/estados de otro
+  // dispositivo; recargamos las vistas que dependen de pedidos.
+  useEffect(() => {
+    return subscribeOrderChanges(() => {
+      setOrdersRefreshKey((key) => key + 1)
+    })
   }, [])
 
   const handleAddItem = useCallback((menuItem: MenuItem) => {
@@ -149,6 +158,13 @@ function App() {
           </button>
           <button
             type="button"
+            className={`tab ${view === 'kitchen' ? 'tab--active' : ''}`}
+            onClick={() => setView('kitchen')}
+          >
+            Cocina
+          </button>
+          <button
+            type="button"
             className={`tab ${view === 'admin' ? 'tab--active' : ''}`}
             onClick={() => setView('admin')}
           >
@@ -170,6 +186,10 @@ function App() {
               <RecentOrders refreshKey={ordersRefreshKey} onOrderCancelled={handleOrdersChanged} />
             </div>
           </div>
+        )}
+
+        {view === 'kitchen' && (
+          <KitchenDisplay refreshKey={ordersRefreshKey} onOrderChanged={handleOrdersChanged} />
         )}
 
         {view === 'admin' && (

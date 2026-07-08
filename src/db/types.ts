@@ -1,5 +1,10 @@
 export type OrderStatus = 'active' | 'cancelled'
 
+// Progresión de cocina, ortogonal al ciclo de vida (active/cancelled). El
+// contenido del pedido es inmutable; esto sí avanza y se resuelve con
+// last-write-wins por updatedAt cuando dos dispositivos lo tocan.
+export type KitchenStatus = 'new' | 'preparing' | 'ready' | 'delivered'
+
 export interface Category {
   id: string
   businessId: string
@@ -30,6 +35,7 @@ export interface Order {
   tableNumber: string
   notes: string | null
   status: OrderStatus
+  kitchenStatus: KitchenStatus
   cancelledAt: string | null
   createdAt: string
   updatedAt: string

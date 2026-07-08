@@ -1,5 +1,5 @@
 import { db } from '../db/dexie'
-import type { Category, MenuItem, Order, OrderItem } from '../db/types'
+import type { Category, KitchenStatus, MenuItem, Order, OrderItem, OrderStatus } from '../db/types'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 import { countUnsyncedOrders } from '../services/orderService'
 import type { SyncState, SyncStatus } from '../db/types'
@@ -7,6 +7,7 @@ import { DEMO_BUSINESS_ID, SYNC_MAX_BACKOFF_MS, SYNC_POLL_INTERVAL_MS } from '..
 
 type SyncListener = (status: SyncStatus) => void
 type MenuChangeListener = () => void
+type OrderChangeListener = () => void
 
 let pollTimer: ReturnType<typeof setInterval> | null = null
 let retryTimer: ReturnType<typeof setTimeout> | null = null
@@ -18,6 +19,7 @@ let syncState: SyncState = 'idle'
 
 const listeners = new Set<SyncListener>()
 const menuChangeListeners = new Set<MenuChangeListener>()
+const orderChangeListeners = new Set<OrderChangeListener>()
 
 function notifyMenuChanged(): void {
   menuChangeListeners.forEach((listener) => listener())
@@ -27,6 +29,17 @@ export function subscribeMenuChanges(listener: MenuChangeListener): () => void {
   menuChangeListeners.add(listener)
   return () => {
     menuChangeListeners.delete(listener)
+  }
+}
+
+function notifyOrderChanged(): void {
+  orderChangeListeners.forEach((listener) => listener())
+}
+
+export function subscribeOrderChanges(listener: OrderChangeListener): () => void {
+  orderChangeListeners.add(listener)
+  return () => {
+    orderChangeListeners.delete(listener)
   }
 }
 
@@ -77,6 +90,7 @@ function orderToRemoteRow(order: Order) {
     table_number: order.tableNumber,
     notes: order.notes,
     status: order.status,
+    kitchen_status: order.kitchenStatus,
     cancelled_at: order.cancelledAt,
     created_at: order.createdAt,
     updated_at: order.updatedAt,
@@ -265,6 +279,90 @@ async function markOrderAsSynced(orderId: string): Promise<void> {
   })
 }
 
+function remoteRowToOrder(row: Record<string, unknown>): Order {
+  return {
+    id: row.id as string,
+    businessId: row.business_id as string,
+    tableNumber: row.table_number as string,
+    notes: (row.notes as string | null) ?? null,
+    status: row.status as OrderStatus,
+    kitchenStatus: (row.kitchen_status as KitchenStatus | null) ?? 'new',
+    cancelledAt: (row.cancelled_at as string | null) ?? null,
+    createdAt: row.created_at as string,
+    updatedAt: row.updated_at as string,
+    synced: true,
+  }
+}
+
+function remoteRowToOrderItem(row: Record<string, unknown>): OrderItem {
+  return {
+    id: row.id as string,
+    orderId: row.order_id as string,
+    menuItemId: row.menu_item_id as string,
+    menuItemName: row.menu_item_name as string,
+    quantity: row.quantity as number,
+    unitPriceCents: row.unit_price_cents as number,
+    createdAt: row.created_at as string,
+    synced: true,
+  }
+}
+
+// Trae pedidos remotos para que un dispositivo (p. ej. la pantalla de cocina)
+// vea pedidos creados en otro. Contenido inmutable + LWW por updated_at: solo el
+// estado (status/kitchenStatus/cancelledAt) puede cambiar, así que en un pedido
+// ya conocido solo actualizamos esos campos si la fila remota es más nueva. Los
+// ítems de un pedido nuevo se traen una vez (también inmutables).
+async function pullOrdersFromSupabase(): Promise<boolean> {
+  if (!supabase) {
+    throw new Error('Supabase no está configurado.')
+  }
+
+  let changedAnything = false
+
+  const { data: remoteOrders, error: ordersError } = await supabase
+    .from('orders')
+    .select('*')
+    .eq('business_id', DEMO_BUSINESS_ID)
+  if (ordersError) {
+    throw new Error(`Error al leer pedidos remotos: ${ordersError.message}`)
+  }
+
+  for (const row of remoteOrders ?? []) {
+    const local = await db.orders.get(row.id as string)
+
+    if (!local) {
+      await db.orders.put(remoteRowToOrder(row))
+      const { data: remoteItems, error: itemsError } = await supabase
+        .from('order_items')
+        .select('*')
+        .eq('order_id', row.id as string)
+      if (itemsError) {
+        throw new Error(`Error al leer ítems de pedido remotos: ${itemsError.message}`)
+      }
+      if (remoteItems && remoteItems.length > 0) {
+        await db.orderItems.bulkPut(remoteItems.map(remoteRowToOrderItem))
+      }
+      changedAnything = true
+      continue
+    }
+
+    const remoteIsNewer =
+      new Date(row.updated_at as string).getTime() > new Date(local.updatedAt).getTime()
+    if (remoteIsNewer) {
+      await db.orders.update(row.id as string, {
+        status: row.status as OrderStatus,
+        kitchenStatus: (row.kitchen_status as KitchenStatus | null) ?? 'new',
+        cancelledAt: (row.cancelled_at as string | null) ?? null,
+        updatedAt: row.updated_at as string,
+        synced: true,
+      })
+      changedAnything = true
+    }
+  }
+
+  return changedAnything
+}
+
 export async function runSync(): Promise<boolean> {
   if (isSyncing) {
     return false
@@ -308,6 +406,11 @@ export async function runSync(): Promise<boolean> {
     const menuChanged = await pullMenuFromSupabase()
     if (menuChanged) {
       notifyMenuChanged()
+    }
+
+    const ordersChanged = await pullOrdersFromSupabase()
+    if (ordersChanged) {
+      notifyOrderChanged()
     }
 
     syncState = 'success'

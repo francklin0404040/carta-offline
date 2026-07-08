@@ -18,6 +18,7 @@ PWA offline-first para menú y pedidos de pequeños negocios de comida. Pensada 
 - Barra de estado con pedidos pendientes y resultado de sync
 - Cancelación de pedidos (única mutación permitida — nunca se editan ítems ya creados)
 - Panel de administración del menú (pestaña **Administrar menú**): crear categorías, activarlas/desactivarlas, crear ítems, editar nombre/precio/descripción/categoría y marcar agotado. Las ediciones de menú sí se sincronizan en ambos sentidos con **última escritura gana** por `updated_at`.
+- Display de cocina (pestaña **Cocina**): pedidos activos en orden FIFO, con los ítems a preparar, y un botón para avanzar el estado de cocina (`nuevo → en preparación → listo → entregado`). Al entregarse, el pedido sale del tablero. Funciona entre dispositivos porque el motor ahora también **trae** pedidos desde Supabase (ver abajo).
 
 ## Desarrollo local
 
@@ -51,7 +52,9 @@ Los pedidos usan el mismo UUID local y remoto. El pedido se sube con `upsert` si
 
 El menú (categorías e ítems) también se sincroniza en cada ciclo: primero **empuja** lo editado localmente (`upsert` por `id`) y luego **trae** el menú remoto aplicando **última escritura gana** — una fila remota solo pisa la local si su `updated_at` es más nuevo. El menú se empuja **antes** que los pedidos porque `order_items.menu_item_id` referencia por FK a `menu_items`: un ítem creado offline debe existir en Supabase antes de subir un pedido que lo use.
 
-El orden de un ciclo de sync es: empujar menú → empujar pedidos → traer menú.
+Los pedidos también se **traen** desde Supabase (para que la pantalla de cocina de un dispositivo vea pedidos creados en otro). El contenido del pedido es inmutable, así que el pull solo actualiza el estado (`status`, `kitchen_status`, `cancelled_at`) de un pedido ya conocido cuando la fila remota es más nueva (LWW), y trae los ítems una sola vez al descubrir un pedido nuevo.
+
+El orden de un ciclo de sync es: empujar menú → empujar pedidos → traer menú → traer pedidos.
 
 ## Modelo de datos
 
@@ -59,7 +62,7 @@ El orden de un ciclo de sync es: empujar menú → empujar pedidos → traer men
 |---|---|---|
 | `categories` | `categories` | `businessId` / `business_id` desde el día 1 |
 | `menuItems` | `menu_items` | Last-write-wins por `updated_at` (activo desde el panel admin) |
-| `orders` | `orders` | Inmutable: crear o cancelar |
+| `orders` | `orders` | Contenido inmutable. Solo cambian de estado: cancelar, o avanzar `kitchenStatus` (cocina), ambos por LWW |
 | `orderItems` | `order_items` | Snapshot de nombre y precio al crear pedido |
 
 ## Despliegue
@@ -90,5 +93,6 @@ Sin estas variables configuradas, la app sigue funcionando 100% offline con la c
 ## Próximos pasos sugeridos
 
 - Auth + RLS multi-tenant por `business_id`
-- Display de cocina
-- Mostrar en la barra de estado los cambios de menú pendientes (hoy el contador solo cuenta pedidos; el menú sí se sincroniza, pero de forma silenciosa)
+- Realtime de Supabase para la cocina (hoy los pedidos remotos llegan por el polling de 10s; con Realtime aparecerían al instante)
+- Mostrar en la barra de estado los cambios de menú/cocina pendientes (hoy el contador solo cuenta pedidos sin sincronizar; el menú y los estados de cocina sí se sincronizan, pero de forma silenciosa)
+- Acotar el pull de pedidos (hoy trae todos los del negocio en cada ciclo; a futuro, solo los recientes/activos)
