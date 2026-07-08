@@ -17,6 +17,7 @@ PWA offline-first para menú y pedidos de pequeños negocios de comida. Pensada 
 - Sincronización automática a Supabase cuando hay conexión (polling + eventos online/visibility)
 - Barra de estado con pedidos pendientes y resultado de sync
 - Cancelación de pedidos (única mutación permitida — nunca se editan ítems ya creados)
+- Panel de administración del menú (pestaña **Administrar menú**): crear categorías, activarlas/desactivarlas, crear ítems, editar nombre/precio/descripción/categoría y marcar agotado. Las ediciones de menú sí se sincronizan en ambos sentidos con **última escritura gana** por `updated_at`.
 
 ## Desarrollo local
 
@@ -48,12 +49,16 @@ VITE_SUPABASE_ANON_KEY=tu-anon-key
 
 Los pedidos usan el mismo UUID local y remoto. El pedido se sube con `upsert` simple (permite que una cancelación actualice el `status` de una fila ya sincronizada); sus ítems, al ser inmutables de verdad, usan `upsert` con `ignoreDuplicates` para evitar duplicados al reintentar.
 
+El menú (categorías e ítems) también se sincroniza en cada ciclo: primero **empuja** lo editado localmente (`upsert` por `id`) y luego **trae** el menú remoto aplicando **última escritura gana** — una fila remota solo pisa la local si su `updated_at` es más nuevo. El menú se empuja **antes** que los pedidos porque `order_items.menu_item_id` referencia por FK a `menu_items`: un ítem creado offline debe existir en Supabase antes de subir un pedido que lo use.
+
+El orden de un ciclo de sync es: empujar menú → empujar pedidos → traer menú.
+
 ## Modelo de datos
 
 | Tabla local (Dexie) | Tabla remota (Supabase) | Notas |
 |---|---|---|
 | `categories` | `categories` | `businessId` / `business_id` desde el día 1 |
-| `menuItems` | `menu_items` | Last-write-wins por `updated_at` (futuro) |
+| `menuItems` | `menu_items` | Last-write-wins por `updated_at` (activo desde el panel admin) |
 | `orders` | `orders` | Inmutable: crear o cancelar |
 | `orderItems` | `order_items` | Snapshot de nombre y precio al crear pedido |
 
@@ -85,5 +90,5 @@ Sin estas variables configuradas, la app sigue funcionando 100% offline con la c
 ## Próximos pasos sugeridos
 
 - Auth + RLS multi-tenant por `business_id`
-- Panel admin para editar menú
 - Display de cocina
+- Mostrar en la barra de estado los cambios de menú pendientes (hoy el contador solo cuenta pedidos; el menú sí se sincroniza, pero de forma silenciosa)

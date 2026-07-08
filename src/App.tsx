@@ -3,21 +3,26 @@ import type { CartLine, MenuItem } from './db/types'
 import { ensureMenuSeeded } from './services/menuService'
 import { useMenu } from './hooks/useMenu'
 import { useSyncStatus } from './hooks/useSyncStatus'
-import { runSync, startSyncEngine } from './sync/syncEngine'
+import { runSync, startSyncEngine, subscribeMenuChanges } from './sync/syncEngine'
 import { SyncStatusBar } from './components/SyncStatusBar'
 import { MenuList } from './components/MenuList'
 import { OrderPanel } from './components/OrderPanel'
 import { RecentOrders } from './components/RecentOrders'
+import { MenuAdmin } from './components/MenuAdmin'
 import './App.css'
+
+type View = 'orders' | 'admin'
 
 function App() {
   const [ready, setReady] = useState(false)
   const [bootError, setBootError] = useState<string | null>(null)
   const [cartLines, setCartLines] = useState<CartLine[]>([])
   const [ordersRefreshKey, setOrdersRefreshKey] = useState(0)
+  const [menuRefreshKey, setMenuRefreshKey] = useState(0)
+  const [view, setView] = useState<View>('orders')
 
   const syncStatus = useSyncStatus(ordersRefreshKey)
-  const { categories, itemsByCategory, loading, error } = useMenu()
+  const { categories, itemsByCategory, loading, error } = useMenu(menuRefreshKey)
 
   useEffect(() => {
     let cancelled = false
@@ -46,6 +51,18 @@ function App() {
     if (!ready) return
     return startSyncEngine()
   }, [ready])
+
+  // El pull del motor de sync avisa por aquí cuando trae ediciones remotas del
+  // menú; recargamos la vista de menú y la de admin subiendo el refreshKey.
+  useEffect(() => {
+    return subscribeMenuChanges(() => {
+      setMenuRefreshKey((key) => key + 1)
+    })
+  }, [])
+
+  const handleMenuChanged = useCallback(() => {
+    setMenuRefreshKey((key) => key + 1)
+  }, [])
 
   const handleAddItem = useCallback((menuItem: MenuItem) => {
     setCartLines((previous) => {
@@ -122,19 +139,42 @@ function App() {
           </p>
         </header>
 
-        <div className="layout">
-          <MenuList
-            categories={categories}
-            itemsByCategory={itemsByCategory}
-            cartLines={cartLines}
-            onAddItem={handleAddItem}
-            onDecreaseItem={handleDecreaseItem}
-          />
-          <div className="sidebar">
-            <OrderPanel cartLines={cartLines} onOrderCreated={handleOrderCreated} />
-            <RecentOrders refreshKey={ordersRefreshKey} onOrderCancelled={handleOrdersChanged} />
+        <nav className="tabs">
+          <button
+            type="button"
+            className={`tab ${view === 'orders' ? 'tab--active' : ''}`}
+            onClick={() => setView('orders')}
+          >
+            Pedidos
+          </button>
+          <button
+            type="button"
+            className={`tab ${view === 'admin' ? 'tab--active' : ''}`}
+            onClick={() => setView('admin')}
+          >
+            Administrar menú
+          </button>
+        </nav>
+
+        {view === 'orders' && (
+          <div className="layout">
+            <MenuList
+              categories={categories}
+              itemsByCategory={itemsByCategory}
+              cartLines={cartLines}
+              onAddItem={handleAddItem}
+              onDecreaseItem={handleDecreaseItem}
+            />
+            <div className="sidebar">
+              <OrderPanel cartLines={cartLines} onOrderCreated={handleOrderCreated} />
+              <RecentOrders refreshKey={ordersRefreshKey} onOrderCancelled={handleOrdersChanged} />
+            </div>
           </div>
-        </div>
+        )}
+
+        {view === 'admin' && (
+          <MenuAdmin refreshKey={menuRefreshKey} onMenuChanged={handleMenuChanged} />
+        )}
       </main>
     </div>
   )

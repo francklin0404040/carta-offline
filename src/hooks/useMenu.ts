@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Category, MenuItem } from '../db/types'
 import { getCategories, getMenuItemsByCategory } from '../services/menuService'
 
-export function useMenu() {
+export function useMenu(refreshKey = 0) {
   const [categories, setCategories] = useState<Category[]>([])
   const [itemsByCategory, setItemsByCategory] = useState<Record<string, MenuItem[]>>({})
   const [loading, setLoading] = useState(true)
@@ -42,7 +42,7 @@ export function useMenu() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [refreshKey])
 
   return { categories, itemsByCategory, loading, error }
 }

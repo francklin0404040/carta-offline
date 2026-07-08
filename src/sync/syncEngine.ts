@@ -1,11 +1,12 @@
 import { db } from '../db/dexie'
-import type { Order, OrderItem } from '../db/types'
+import type { Category, MenuItem, Order, OrderItem } from '../db/types'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 import { countUnsyncedOrders } from '../services/orderService'
 import type { SyncState, SyncStatus } from '../db/types'
-import { SYNC_MAX_BACKOFF_MS, SYNC_POLL_INTERVAL_MS } from '../lib/constants'
+import { DEMO_BUSINESS_ID, SYNC_MAX_BACKOFF_MS, SYNC_POLL_INTERVAL_MS } from '../lib/constants'
 
 type SyncListener = (status: SyncStatus) => void
+type MenuChangeListener = () => void
 
 let pollTimer: ReturnType<typeof setInterval> | null = null
 let retryTimer: ReturnType<typeof setTimeout> | null = null
@@ -16,6 +17,18 @@ let lastError: string | null = null
 let syncState: SyncState = 'idle'
 
 const listeners = new Set<SyncListener>()
+const menuChangeListeners = new Set<MenuChangeListener>()
+
+function notifyMenuChanged(): void {
+  menuChangeListeners.forEach((listener) => listener())
+}
+
+export function subscribeMenuChanges(listener: MenuChangeListener): () => void {
+  menuChangeListeners.add(listener)
+  return () => {
+    menuChangeListeners.delete(listener)
+  }
+}
 
 function getIsOnline(): boolean {
   return typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -82,6 +95,141 @@ function orderItemToRemoteRow(item: OrderItem) {
   }
 }
 
+function categoryToRemoteRow(category: Category) {
+  return {
+    id: category.id,
+    business_id: category.businessId,
+    name: category.name,
+    sort_order: category.sortOrder,
+    is_active: category.isActive,
+    updated_at: category.updatedAt,
+  }
+}
+
+function menuItemToRemoteRow(item: MenuItem) {
+  return {
+    id: item.id,
+    business_id: item.businessId,
+    category_id: item.categoryId,
+    name: item.name,
+    description: item.description,
+    price_cents: item.priceCents,
+    image_url: item.imageUrl,
+    is_available: item.isAvailable,
+    sort_order: item.sortOrder,
+    updated_at: item.updatedAt,
+  }
+}
+
+// Empuja categorías e ítems editados localmente. Las categorías van primero
+// porque menu_items.category_id tiene un FK a categories(id) en Supabase.
+async function pushUnsyncedMenu(): Promise<void> {
+  if (!supabase) {
+    throw new Error('Supabase no está configurado.')
+  }
+
+  const unsyncedCategories = await db.categories.filter((category) => !category.synced).toArray()
+  if (unsyncedCategories.length > 0) {
+    const { error } = await supabase
+      .from('categories')
+      .upsert(unsyncedCategories.map(categoryToRemoteRow), { onConflict: 'id' })
+    if (error) {
+      throw new Error(`Error al sincronizar categorías: ${error.message}`)
+    }
+    await db.transaction('rw', db.categories, async () => {
+      for (const category of unsyncedCategories) {
+        await db.categories.update(category.id, { synced: true })
+      }
+    })
+  }
+
+  const unsyncedItems = await db.menuItems.filter((item) => !item.synced).toArray()
+  if (unsyncedItems.length > 0) {
+    const { error } = await supabase
+      .from('menu_items')
+      .upsert(unsyncedItems.map(menuItemToRemoteRow), { onConflict: 'id' })
+    if (error) {
+      throw new Error(`Error al sincronizar ítems del menú: ${error.message}`)
+    }
+    await db.transaction('rw', db.menuItems, async () => {
+      for (const item of unsyncedItems) {
+        await db.menuItems.update(item.id, { synced: true })
+      }
+    })
+  }
+}
+
+// Trae el menú remoto y aplica last-write-wins por updated_at: una fila remota
+// solo pisa la local si es estrictamente más nueva. Devuelve true si cambió algo
+// local, para que la UI se refresque. Comparamos con getTime() y no con strings
+// porque Postgres devuelve "+00:00" y el cliente genera "Z" — el orden
+// lexicográfico entre esos dos formatos no es confiable.
+async function pullMenuFromSupabase(): Promise<boolean> {
+  if (!supabase) {
+    throw new Error('Supabase no está configurado.')
+  }
+
+  let changedAnything = false
+
+  const { data: remoteCategories, error: categoriesError } = await supabase
+    .from('categories')
+    .select('*')
+    .eq('business_id', DEMO_BUSINESS_ID)
+  if (categoriesError) {
+    throw new Error(`Error al leer categorías remotas: ${categoriesError.message}`)
+  }
+
+  for (const row of remoteCategories ?? []) {
+    const local = await db.categories.get(row.id)
+    const remoteIsNewer =
+      !local || new Date(row.updated_at).getTime() > new Date(local.updatedAt).getTime()
+    if (remoteIsNewer) {
+      await db.categories.put({
+        id: row.id,
+        businessId: row.business_id,
+        name: row.name,
+        sortOrder: row.sort_order,
+        isActive: row.is_active,
+        updatedAt: row.updated_at,
+        synced: true,
+      })
+      changedAnything = true
+    }
+  }
+
+  const { data: remoteItems, error: itemsError } = await supabase
+    .from('menu_items')
+    .select('*')
+    .eq('business_id', DEMO_BUSINESS_ID)
+  if (itemsError) {
+    throw new Error(`Error al leer ítems remotos: ${itemsError.message}`)
+  }
+
+  for (const row of remoteItems ?? []) {
+    const local = await db.menuItems.get(row.id)
+    const remoteIsNewer =
+      !local || new Date(row.updated_at).getTime() > new Date(local.updatedAt).getTime()
+    if (remoteIsNewer) {
+      await db.menuItems.put({
+        id: row.id,
+        businessId: row.business_id,
+        categoryId: row.category_id,
+        name: row.name,
+        description: row.description,
+        priceCents: row.price_cents,
+        imageUrl: row.image_url,
+        isAvailable: row.is_available,
+        sortOrder: row.sort_order,
+        updatedAt: row.updated_at,
+        synced: true,
+      })
+      changedAnything = true
+    }
+  }
+
+  return changedAnything
+}
+
 async function pushOrderToSupabase(order: Order, items: OrderItem[]): Promise<void> {
   if (!supabase) {
     throw new Error('Supabase no está configurado. Agrega VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY.')
@@ -142,12 +290,24 @@ export async function runSync(): Promise<boolean> {
   await notifyListeners()
 
   try {
+    // El menú se empuja antes que los pedidos: un ítem creado offline puede
+    // estar referenciado por order_items (FK menu_item_id), así que debe existir
+    // en Supabase antes de subir los pedidos que lo usan.
+    await pushUnsyncedMenu()
+
     const unsyncedOrders = await db.orders.filter((order) => !order.synced).toArray()
 
     for (const order of unsyncedOrders) {
       const items = await db.orderItems.where('orderId').equals(order.id).toArray()
       await pushOrderToSupabase(order, items)
       await markOrderAsSynced(order.id)
+    }
+
+    // Después de empujar lo nuestro, traemos cambios remotos (last-write-wins).
+    // Si algo cambió local, avisamos para refrescar la UI correspondiente.
+    const menuChanged = await pullMenuFromSupabase()
+    if (menuChanged) {
+      notifyMenuChanged()
     }
 
     syncState = 'success'
