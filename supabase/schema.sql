@@ -86,8 +86,10 @@ create table if not exists order_items (
 create index if not exists order_items_order_id_idx on order_items(order_id);
 
 -- ---------------------------------------------------------------------------
--- Datos de demo (opcional — la app también tiene seed local)
--- business_id fijo para que coincida con src/lib/constants.ts
+-- Datos de demo. El negocio, las categorías y los ítems del menú son
+-- necesarios: los ítems se referencian por FK desde order_items al sincronizar
+-- pedidos creados offline, así que deben existir en Supabase con los mismos ids
+-- que el seed local. business_id fijo para que coincida con src/lib/constants.ts
 -- ---------------------------------------------------------------------------
 insert into businesses (id, name, slug)
 values (
@@ -95,6 +97,27 @@ values (
   'Café Demo',
   'cafe-demo'
 )
+on conflict (id) do nothing;
+
+-- Categorías e ítems del menú: DEBEN coincidir (id, business_id) con el seed
+-- local en src/data/seedMenu.ts. Si no existen aquí, el FK
+-- order_items.menu_item_id -> menu_items(id) rompe al sincronizar el primer
+-- pedido creado offline.
+insert into categories (id, business_id, name, sort_order, is_active)
+values
+  ('10000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000001', 'Bebidas calientes', 1, true),
+  ('10000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000001', 'Panadería', 2, true),
+  ('10000000-0000-4000-8000-000000000003', '00000000-0000-4000-8000-000000000001', 'Platos', 3, true)
+on conflict (id) do nothing;
+
+insert into menu_items (id, business_id, category_id, name, description, price_cents, image_url, is_available, sort_order)
+values
+  ('20000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'Café americano', 'Café filtrado, taza mediana', 3500, '/images/cafe.svg', true, 1),
+  ('20000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'Capuccino', 'Espresso con leche espumada', 4500, '/images/capuccino.svg', true, 2),
+  ('20000000-0000-4000-8000-000000000003', '00000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000002', 'Croissant', 'Mantequilla, horneado del día', 2800, '/images/croissant.svg', true, 1),
+  ('20000000-0000-4000-8000-000000000004', '00000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000002', 'Empanada de queso', 'Horneada', 3200, '/images/empanada.svg', true, 2),
+  ('20000000-0000-4000-8000-000000000005', '00000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000003', 'Desayuno completo', 'Huevos, arepa, queso y jugo', 12000, '/images/desayuno.svg', true, 1),
+  ('20000000-0000-4000-8000-000000000006', '00000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000003', 'Sándwich de pollo', 'Pollo, aguacate, tomate', 9500, '/images/sandwich.svg', true, 2)
 on conflict (id) do nothing;
 
 -- RLS deshabilitado en MVP — habilitar cuando agregues auth multi-tenant

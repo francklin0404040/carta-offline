@@ -3,11 +3,16 @@ import { seedCategories, seedMenuItems } from '../data/seedMenu'
 import type { Category, MenuItem } from '../db/types'
 
 export async function ensureMenuSeeded(): Promise<void> {
-  const categoryCount = await db.categories.count()
-  if (categoryCount === 0) {
-    await db.categories.bulkAdd(seedCategories)
-    await db.menuItems.bulkAdd(seedMenuItems)
-  }
+  // En una transacción para que dos llamadas concurrentes (p. ej. el doble
+  // montaje de efectos de React StrictMode en desarrollo) no vean ambas
+  // categoryCount === 0 y terminen insertando el seed dos veces.
+  await db.transaction('rw', db.categories, db.menuItems, async () => {
+    const categoryCount = await db.categories.count()
+    if (categoryCount === 0) {
+      await db.categories.bulkAdd(seedCategories)
+      await db.menuItems.bulkAdd(seedMenuItems)
+    }
+  })
 }
 
 export async function getCategories(): Promise<Category[]> {
