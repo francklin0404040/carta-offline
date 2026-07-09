@@ -1,12 +1,15 @@
-import { useEffect, useState } from 'react'
-import type { Category, MenuItem } from '../db/types'
+import { useEffect, useRef, useState } from 'react'
+import type { Category, ImageKind, MenuItem } from '../db/types'
 import {
   createCategory,
   createMenuItem,
   getAllCategories,
   getAllMenuItems,
   updateCategory,
+  updateMenuItem,
 } from '../services/menuService'
+import { uploadMenuItemPhoto } from '../services/storageService'
+import { isSupabaseConfigured } from '../lib/supabase'
 import { MenuItemAdminRow } from './MenuItemAdminRow'
 
 interface MenuAdminProps {
@@ -14,6 +17,14 @@ interface MenuAdminProps {
   // dependencia para recargar, y como señal para avisar al resto de la app.
   refreshKey: number
   onMenuChanged: () => void
+}
+
+const IMAGE_KIND_LABELS: Record<ImageKind, string> = {
+  drink: 'Bebida',
+  food: 'Comida',
+  bakery: 'Panadería',
+  dessert: 'Postre',
+  other: 'Otro',
 }
 
 function pesosToCents(pesos: string): number {
@@ -26,12 +37,14 @@ export function MenuAdmin({ refreshKey, onMenuChanged }: MenuAdminProps) {
   const [items, setItems] = useState<MenuItem[]>([])
 
   const [newCategoryName, setNewCategoryName] = useState('')
+  const [newCategoryImageKind, setNewCategoryImageKind] = useState<ImageKind>('other')
   const [categoryError, setCategoryError] = useState<string | null>(null)
 
   const [newItemName, setNewItemName] = useState('')
   const [newItemPesos, setNewItemPesos] = useState('')
   const [newItemCategoryId, setNewItemCategoryId] = useState('')
   const [itemError, setItemError] = useState<string | null>(null)
+  const newItemPhotoRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -62,8 +75,9 @@ export function MenuAdmin({ refreshKey, onMenuChanged }: MenuAdminProps) {
     event.preventDefault()
     setCategoryError(null)
     try {
-      await createCategory(newCategoryName)
+      await createCategory(newCategoryName, newCategoryImageKind)
       setNewCategoryName('')
+      setNewCategoryImageKind('other')
       onMenuChanged()
     } catch (error) {
       setCategoryError(error instanceof Error ? error.message : 'No se pudo crear la categoría')
@@ -84,15 +98,35 @@ export function MenuAdmin({ refreshKey, onMenuChanged }: MenuAdminProps) {
     event.preventDefault()
     setItemError(null)
     try {
-      await createMenuItem({
+      const item = await createMenuItem({
         categoryId: newItemCategoryId,
         name: newItemName,
         description: null,
         priceCents: pesosToCents(newItemPesos),
         imageUrl: null,
       })
+
+      const photoFile = newItemPhotoRef.current?.files?.[0]
+      if (photoFile) {
+        try {
+          const imageUrl = await uploadMenuItemPhoto(item.id, photoFile)
+          await updateMenuItem(item.id, { imageUrl })
+        } catch (photoError) {
+          // El ítem ya se creó; solo la foto falló (p. ej. sin conexión). Se
+          // puede agregar después desde "Cambiar foto" en la lista.
+          setItemError(
+            photoError instanceof Error
+              ? `Ítem creado, pero la foto no se pudo subir: ${photoError.message}`
+              : 'Ítem creado, pero la foto no se pudo subir',
+          )
+        }
+      }
+
       setNewItemName('')
       setNewItemPesos('')
+      if (newItemPhotoRef.current) {
+        newItemPhotoRef.current.value = ''
+      }
       onMenuChanged()
     } catch (error) {
       setItemError(error instanceof Error ? error.message : 'No se pudo crear el ítem')
@@ -111,6 +145,17 @@ export function MenuAdmin({ refreshKey, onMenuChanged }: MenuAdminProps) {
             value={newCategoryName}
             onChange={(event) => setNewCategoryName(event.target.value)}
           />
+          <select
+            value={newCategoryImageKind}
+            onChange={(event) => setNewCategoryImageKind(event.target.value as ImageKind)}
+            aria-label="Tipo de comida (para la imagen por defecto)"
+          >
+            {(Object.keys(IMAGE_KIND_LABELS) as ImageKind[]).map((kind) => (
+              <option key={kind} value={kind}>
+                {IMAGE_KIND_LABELS[kind]}
+              </option>
+            ))}
+          </select>
           <button type="submit" className="primary-button primary-button--inline">
             Agregar
           </button>
@@ -172,6 +217,10 @@ export function MenuAdmin({ refreshKey, onMenuChanged }: MenuAdminProps) {
                 </option>
               ))}
             </select>
+          </label>
+          <label className="field">
+            <span>Foto (opcional)</span>
+            <input type="file" accept="image/*" ref={newItemPhotoRef} disabled={!isSupabaseConfigured()} />
           </label>
           <button
             type="submit"

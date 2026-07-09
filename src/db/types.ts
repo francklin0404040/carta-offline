@@ -1,3 +1,28 @@
+export type CornerStyle = 'sharp' | 'soft' | 'round'
+export type Density = 'compact' | 'comfortable' | 'spacious'
+
+export interface BusinessTheme {
+  primaryColor: string
+  cornerStyle: CornerStyle
+  density: Density
+}
+
+export const DEFAULT_BUSINESS_THEME: BusinessTheme = {
+  primaryColor: '#1a5f4a',
+  cornerStyle: 'soft',
+  density: 'comfortable',
+}
+
+export interface Business {
+  id: string
+  ownerId: string
+  name: string
+  slug: string
+  theme: BusinessTheme
+  updatedAt: string
+  synced: boolean
+}
+
 export type OrderStatus = 'active' | 'cancelled'
 
 // Progresión de cocina, ortogonal al ciclo de vida (active/cancelled). El
@@ -5,12 +30,15 @@ export type OrderStatus = 'active' | 'cancelled'
 // last-write-wins por updatedAt cuando dos dispositivos lo tocan.
 export type KitchenStatus = 'new' | 'preparing' | 'ready' | 'delivered'
 
+export type ImageKind = 'drink' | 'food' | 'bakery' | 'dessert' | 'other'
+
 export interface Category {
   id: string
   businessId: string
   name: string
   sortOrder: number
   isActive: boolean
+  defaultImageKind: ImageKind
   updatedAt: string
   synced: boolean
 }

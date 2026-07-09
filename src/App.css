@@ -3,6 +3,32 @@
   background: #f6f3ee;
   font-family: 'Segoe UI', system-ui, sans-serif;
   line-height: 1.5;
+
+  /* Tema personalizable por negocio — ver src/lib/theme.ts */
+  --color-primary: #1a5f4a;
+  --radius-panel: 14px;
+  --radius-control: 10px;
+  --radius-pill: 999px;
+}
+
+:root[data-corner='sharp'] {
+  --radius-panel: 4px;
+  --radius-control: 3px;
+  --radius-pill: 6px;
+}
+
+:root[data-corner='round'] {
+  --radius-panel: 24px;
+  --radius-control: 16px;
+  --radius-pill: 999px;
+}
+
+:root[data-density='compact'] {
+  font-size: 14px;
+}
+
+:root[data-density='spacious'] {
+  font-size: 18px;
 }
 
 * {
@@ -39,6 +65,13 @@ body {
   font-size: 1.75rem;
 }
 
+.hero__row {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 1rem;
+}
+
 .muted {
   color: #5f6d66;
   margin: 0;
@@ -60,7 +93,7 @@ body {
 .panel {
   background: #fff;
   border: 1px solid #e4ddd3;
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   padding: 1rem;
 }
 
@@ -153,7 +186,7 @@ body {
 .menu-item__image {
   width: 72px;
   height: 72px;
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   object-fit: cover;
   background: #f0ebe3;
 }
@@ -174,7 +207,7 @@ body {
 .quantity-controls button {
   width: 2rem;
   height: 2rem;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 1px solid #c9bfb2;
   background: #fff;
   cursor: pointer;
@@ -194,14 +227,21 @@ body {
 
 .field input {
   border: 1px solid #d8cfc2;
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   padding: 0.65rem 0.75rem;
   font: inherit;
 }
 
+.field input[type='color'] {
+  padding: 0.25rem;
+  height: 2.75rem;
+  width: 4.5rem;
+  cursor: pointer;
+}
+
 .cart-summary {
   background: #faf7f2;
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   padding: 0.75rem;
   margin: 0.75rem 0;
 }
@@ -220,9 +260,9 @@ body {
 .primary-button {
   width: 100%;
   border: none;
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   padding: 0.75rem 1rem;
-  background: #1a5f4a;
+  background: var(--color-primary);
   color: #fff;
   font: inherit;
   font-weight: 600;
@@ -319,7 +359,7 @@ body {
 .tab {
   border: 1px solid #d8cfc2;
   background: #fff;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   padding: 0.45rem 1rem;
   font: inherit;
   cursor: pointer;
@@ -327,8 +367,8 @@ body {
 }
 
 .tab--active {
-  background: #1a5f4a;
-  border-color: #1a5f4a;
+  background: var(--color-primary);
+  border-color: var(--color-primary);
   color: #fff;
   font-weight: 600;
 }
@@ -349,9 +389,17 @@ body {
 .admin-inline-form input {
   flex: 1;
   border: 1px solid #d8cfc2;
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   padding: 0.65rem 0.75rem;
   font: inherit;
+}
+
+.admin-inline-form select {
+  border: 1px solid #d8cfc2;
+  border-radius: var(--radius-control);
+  padding: 0.65rem 0.75rem;
+  font: inherit;
+  background: #fff;
 }
 
 .primary-button--inline {
@@ -398,7 +446,7 @@ body {
 .admin-add-item select,
 .admin-edit-form select {
   border: 1px solid #d8cfc2;
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   padding: 0.65rem 0.75rem;
   font: inherit;
   background: #fff;
@@ -416,6 +464,7 @@ body {
 
 .admin-item {
   display: flex;
+  align-items: start;
   justify-content: space-between;
   gap: 1rem;
   padding: 0.75rem 0;
@@ -426,8 +475,16 @@ body {
   border-top: none;
 }
 
+.admin-item__body {
+  flex: 1;
+}
+
 .admin-item--unavailable {
   opacity: 0.55;
+}
+
+.admin-photo-input {
+  display: inline-flex;
 }
 
 .admin-item__aside {
@@ -528,4 +585,48 @@ body {
   margin: 0.5rem 0;
   font-style: italic;
   color: #5f6d66;
+}
+
+/* --- Inicio de sesión / crear cuenta --- */
+.auth-panel {
+  width: 100%;
+  max-width: 380px;
+}
+
+.auth-panel h1 {
+  margin: 0 0 0.25rem;
+  font-size: 1.5rem;
+}
+
+.auth-tabs {
+  margin: 0.75rem 0 1rem;
+}
+
+/* --- Apariencia --- */
+.appearance-panel {
+  max-width: 420px;
+  margin-top: 1rem;
+}
+
+.segmented {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.segmented__option {
+  border: 1px solid #d8cfc2;
+  background: #fff;
+  border-radius: var(--radius-control);
+  padding: 0.5rem 0.85rem;
+  font: inherit;
+  cursor: pointer;
+  color: #5f6d66;
+}
+
+.segmented__option--active {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: #fff;
+  font-weight: 600;
 }

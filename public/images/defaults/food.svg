@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="Plato">
+  <rect width="96" height="96" rx="16" fill="#e8dfd3"/>
+  <circle cx="48" cy="50" r="22" fill="none" stroke="#6f4e37" stroke-width="4"/>
+  <circle cx="48" cy="50" r="10" fill="#c9bfb2"/>
+  <line x1="26" y1="24" x2="26" y2="38" stroke="#6f4e37" stroke-width="4" stroke-linecap="round"/>
+  <line x1="70" y1="24" x2="70" y2="38" stroke="#6f4e37" stroke-width="4" stroke-linecap="round"/>
+</svg>

@@ -1,19 +1,28 @@
--- carta-offline: esquema mínimo con business_id desde el día 1 (multi-tenant futuro)
--- Ejecutar en el SQL Editor de Supabase cuando tengas tu proyecto listo.
+-- carta-offline: esquema multi-tenant (cada cuenta es dueña de un negocio, RLS por owner_id)
+-- Ejecutar en el SQL Editor de Supabase. Es idempotente: se puede volver a correr completo.
 
 -- Extensión para UUID (ya viene habilitada en Supabase, pero por si acaso)
 create extension if not exists "pgcrypto";
 
 -- ---------------------------------------------------------------------------
--- Negocios (multi-tenant futuro — por ahora un solo registro de demo)
+-- Negocios. Cada cuenta (auth.users) es dueña de exactamente un negocio.
 -- ---------------------------------------------------------------------------
 create table if not exists businesses (
   id uuid primary key default gen_random_uuid(),
+  owner_id uuid references auth.users(id) on delete cascade,
   name text not null,
   slug text unique not null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table businesses add column if not exists owner_id uuid references auth.users(id) on delete cascade;
+create unique index if not exists businesses_owner_id_idx on businesses(owner_id);
+
+-- Apariencia personalizable de la carta (color de acento, forma de esquinas,
+-- densidad). Un solo jsonb para no requerir una migración por cada knob nuevo.
+alter table businesses add column if not exists theme jsonb not null
+  default '{"primaryColor":"#1a5f4a","cornerStyle":"soft","density":"comfortable"}'::jsonb;
 
 -- ---------------------------------------------------------------------------
 -- Categorías del menú
@@ -29,6 +38,14 @@ create table if not exists categories (
 );
 
 create index if not exists categories_business_id_idx on categories(business_id);
+
+-- Tipo de comida de la categoría: elige qué imagen genérica usar en los ítems
+-- que no tienen foto propia (ver public/images/defaults/).
+alter table categories add column if not exists default_image_kind text not null default 'other';
+do $$ begin
+  alter table categories add constraint categories_default_image_kind_check
+    check (default_image_kind in ('drink', 'food', 'bakery', 'dessert', 'other'));
+exception when duplicate_object then null; end $$;
 
 -- ---------------------------------------------------------------------------
 -- Ítems del menú (last-write-wins por updated_at)
@@ -98,10 +115,9 @@ create table if not exists order_items (
 create index if not exists order_items_order_id_idx on order_items(order_id);
 
 -- ---------------------------------------------------------------------------
--- Datos de demo. El negocio, las categorías y los ítems del menú son
--- necesarios: los ítems se referencian por FK desde order_items al sincronizar
--- pedidos creados offline, así que deben existir en Supabase con los mismos ids
--- que el seed local. business_id fijo para que coincida con src/lib/constants.ts
+-- Negocio demo previo a multi-tenant. Se queda sin owner_id a propósito: con
+-- RLS activo nadie puede verlo ni escribirlo. Cada cuenta nueva crea su propio
+-- negocio (vacío) desde la app al registrarse.
 -- ---------------------------------------------------------------------------
 insert into businesses (id, name, slug)
 values (
@@ -111,28 +127,112 @@ values (
 )
 on conflict (id) do nothing;
 
--- Categorías e ítems del menú: DEBEN coincidir (id, business_id) con el seed
--- local en src/data/seedMenu.ts. Si no existen aquí, el FK
--- order_items.menu_item_id -> menu_items(id) rompe al sincronizar el primer
--- pedido creado offline.
-insert into categories (id, business_id, name, sort_order, is_active)
-values
-  ('10000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000001', 'Bebidas calientes', 1, true),
-  ('10000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000001', 'Panadería', 2, true),
-  ('10000000-0000-4000-8000-000000000003', '00000000-0000-4000-8000-000000000001', 'Platos', 3, true)
+-- ---------------------------------------------------------------------------
+-- RLS multi-tenant: cada cuenta solo ve/edita su propio negocio y lo que
+-- cuelga de él (categorías, ítems, pedidos, líneas de pedido).
+-- ---------------------------------------------------------------------------
+alter table businesses enable row level security;
+alter table categories enable row level security;
+alter table menu_items enable row level security;
+alter table orders enable row level security;
+alter table order_items enable row level security;
+
+drop policy if exists "businesses_select_own" on businesses;
+create policy "businesses_select_own" on businesses
+  for select using (owner_id = auth.uid());
+
+drop policy if exists "businesses_insert_own" on businesses;
+create policy "businesses_insert_own" on businesses
+  for insert with check (owner_id = auth.uid());
+
+drop policy if exists "businesses_update_own" on businesses;
+create policy "businesses_update_own" on businesses
+  for update using (owner_id = auth.uid()) with check (owner_id = auth.uid());
+
+drop policy if exists "categories_select_own" on categories;
+create policy "categories_select_own" on categories
+  for select using (business_id in (select id from businesses where owner_id = auth.uid()));
+
+drop policy if exists "categories_insert_own" on categories;
+create policy "categories_insert_own" on categories
+  for insert with check (business_id in (select id from businesses where owner_id = auth.uid()));
+
+drop policy if exists "categories_update_own" on categories;
+create policy "categories_update_own" on categories
+  for update using (business_id in (select id from businesses where owner_id = auth.uid()))
+  with check (business_id in (select id from businesses where owner_id = auth.uid()));
+
+drop policy if exists "menu_items_select_own" on menu_items;
+create policy "menu_items_select_own" on menu_items
+  for select using (business_id in (select id from businesses where owner_id = auth.uid()));
+
+drop policy if exists "menu_items_insert_own" on menu_items;
+create policy "menu_items_insert_own" on menu_items
+  for insert with check (business_id in (select id from businesses where owner_id = auth.uid()));
+
+drop policy if exists "menu_items_update_own" on menu_items;
+create policy "menu_items_update_own" on menu_items
+  for update using (business_id in (select id from businesses where owner_id = auth.uid()))
+  with check (business_id in (select id from businesses where owner_id = auth.uid()));
+
+drop policy if exists "orders_select_own" on orders;
+create policy "orders_select_own" on orders
+  for select using (business_id in (select id from businesses where owner_id = auth.uid()));
+
+drop policy if exists "orders_insert_own" on orders;
+create policy "orders_insert_own" on orders
+  for insert with check (business_id in (select id from businesses where owner_id = auth.uid()));
+
+drop policy if exists "orders_update_own" on orders;
+create policy "orders_update_own" on orders
+  for update using (business_id in (select id from businesses where owner_id = auth.uid()))
+  with check (business_id in (select id from businesses where owner_id = auth.uid()));
+
+drop policy if exists "order_items_select_own" on order_items;
+create policy "order_items_select_own" on order_items
+  for select using (
+    order_id in (select id from orders where business_id in (select id from businesses where owner_id = auth.uid()))
+  );
+
+drop policy if exists "order_items_insert_own" on order_items;
+create policy "order_items_insert_own" on order_items
+  for insert with check (
+    order_id in (select id from orders where business_id in (select id from businesses where owner_id = auth.uid()))
+  );
+
+-- ---------------------------------------------------------------------------
+-- Storage: bucket público para fotos de ítems del menú. Público para que las
+-- fotos se puedan mostrar con un <img src> simple; solo el dueño del negocio
+-- puede subir/editar/borrar dentro de su propia carpeta ({business_id}/...).
+-- ---------------------------------------------------------------------------
+insert into storage.buckets (id, name, public)
+values ('menu-images', 'menu-images', true)
 on conflict (id) do nothing;
 
-insert into menu_items (id, business_id, category_id, name, description, price_cents, image_url, is_available, sort_order)
-values
-  ('20000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'Café americano', 'Café filtrado, taza mediana', 3500, '/images/cafe.svg', true, 1),
-  ('20000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'Capuccino', 'Espresso con leche espumada', 4500, '/images/capuccino.svg', true, 2),
-  ('20000000-0000-4000-8000-000000000003', '00000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000002', 'Croissant', 'Mantequilla, horneado del día', 2800, '/images/croissant.svg', true, 1),
-  ('20000000-0000-4000-8000-000000000004', '00000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000002', 'Empanada de queso', 'Horneada', 3200, '/images/empanada.svg', true, 2),
-  ('20000000-0000-4000-8000-000000000005', '00000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000003', 'Desayuno completo', 'Huevos, arepa, queso y jugo', 12000, '/images/desayuno.svg', true, 1),
-  ('20000000-0000-4000-8000-000000000006', '00000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000003', 'Sándwich de pollo', 'Pollo, aguacate, tomate', 9500, '/images/sandwich.svg', true, 2)
-on conflict (id) do nothing;
+drop policy if exists "menu_images_select_own" on storage.objects;
+create policy "menu_images_select_own" on storage.objects
+  for select using (
+    bucket_id = 'menu-images'
+    and (storage.foldername(name))[1]::uuid in (select id from businesses where owner_id = auth.uid())
+  );
 
--- RLS deshabilitado en MVP — habilitar cuando agregues auth multi-tenant
--- alter table categories enable row level security;
--- create policy "tenant_isolation" on categories
---   using (business_id = (auth.jwt() ->> 'business_id')::uuid);
+drop policy if exists "menu_images_insert_own" on storage.objects;
+create policy "menu_images_insert_own" on storage.objects
+  for insert with check (
+    bucket_id = 'menu-images'
+    and (storage.foldername(name))[1]::uuid in (select id from businesses where owner_id = auth.uid())
+  );
+
+drop policy if exists "menu_images_update_own" on storage.objects;
+create policy "menu_images_update_own" on storage.objects
+  for update using (
+    bucket_id = 'menu-images'
+    and (storage.foldername(name))[1]::uuid in (select id from businesses where owner_id = auth.uid())
+  );
+
+drop policy if exists "menu_images_delete_own" on storage.objects;
+create policy "menu_images_delete_own" on storage.objects
+  for delete using (
+    bucket_id = 'menu-images'
+    and (storage.foldername(name))[1]::uuid in (select id from businesses where owner_id = auth.uid())
+  );

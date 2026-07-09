@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { db } from '../db/dexie'
+import type { Category } from '../db/types'
 import {
   countUnsyncedMenu,
   createCategory,
@@ -9,10 +10,25 @@ import {
   getAllCategories,
   getAllMenuItems,
   getCategories,
+  getDefaultImageForCategory,
   getMenuItemsByCategory,
   updateCategory,
   updateMenuItem,
 } from './menuService'
+
+function makeCategory(overrides: Partial<Category> = {}): Category {
+  return {
+    id: 'cat-1',
+    businessId: 'b1',
+    name: 'Categoría',
+    sortOrder: 1,
+    isActive: true,
+    defaultImageKind: 'other',
+    updatedAt: '',
+    synced: true,
+    ...overrides,
+  }
+}
 
 beforeEach(async () => {
   await db.categories.clear()
@@ -25,28 +41,34 @@ describe('formatPrice', () => {
   })
 })
 
-describe('ensureMenuSeeded', () => {
-  it('siembra el menú de demo cuando la base está vacía', async () => {
-    await ensureMenuSeeded()
-    expect(await db.categories.count()).toBeGreaterThan(0)
-    expect(await db.menuItems.count()).toBeGreaterThan(0)
+describe('getDefaultImageForCategory', () => {
+  it('devuelve la imagen genérica correspondiente al tipo de la categoría', () => {
+    expect(getDefaultImageForCategory(makeCategory({ defaultImageKind: 'drink' }))).toBe(
+      '/images/defaults/drink.svg',
+    )
+    expect(getDefaultImageForCategory(makeCategory({ defaultImageKind: 'dessert' }))).toBe(
+      '/images/defaults/dessert.svg',
+    )
+    expect(getDefaultImageForCategory(makeCategory({ defaultImageKind: 'other' }))).toBe(
+      '/images/defaults/other.svg',
+    )
   })
+})
 
-  it('no duplica el seed si ya hay categorías', async () => {
+describe('ensureMenuSeeded', () => {
+  it('no siembra nada — cada negocio nuevo empieza con menú vacío', async () => {
     await ensureMenuSeeded()
-    const countAfterFirst = await db.categories.count()
-
-    await ensureMenuSeeded()
-    expect(await db.categories.count()).toBe(countAfterFirst)
+    expect(await db.categories.count()).toBe(0)
+    expect(await db.menuItems.count()).toBe(0)
   })
 })
 
 describe('getCategories / getMenuItemsByCategory', () => {
   it('getCategories solo devuelve categorías activas, ordenadas por sortOrder', async () => {
     await db.categories.bulkAdd([
-      { id: 'c2', businessId: 'b1', name: 'Segunda', sortOrder: 2, isActive: true, updatedAt: '', synced: true },
-      { id: 'c1', businessId: 'b1', name: 'Primera', sortOrder: 1, isActive: true, updatedAt: '', synced: true },
-      { id: 'c3', businessId: 'b1', name: 'Inactiva', sortOrder: 0, isActive: false, updatedAt: '', synced: true },
+      { id: 'c2', businessId: 'b1', name: 'Segunda', sortOrder: 2, isActive: true, defaultImageKind: 'other', updatedAt: '', synced: true },
+      { id: 'c1', businessId: 'b1', name: 'Primera', sortOrder: 1, isActive: true, defaultImageKind: 'other', updatedAt: '', synced: true },
+      { id: 'c3', businessId: 'b1', name: 'Inactiva', sortOrder: 0, isActive: false, defaultImageKind: 'other', updatedAt: '', synced: true },
     ])
 
     const categories = await getCategories()

@@ -1,20 +1,46 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { CartLine, MenuItem } from './db/types'
+import type { Business, CartLine, MenuItem } from './db/types'
 import { ensureMenuSeeded } from './services/menuService'
 import { useMenu } from './hooks/useMenu'
 import { useSyncStatus } from './hooks/useSyncStatus'
-import { runSync, startSyncEngine, subscribeMenuChanges, subscribeOrderChanges } from './sync/syncEngine'
+import {
+  runSync,
+  startSyncEngine,
+  subscribeBusinessChanges,
+  subscribeMenuChanges,
+  subscribeOrderChanges,
+} from './sync/syncEngine'
+import { db, initDbForBusiness } from './db/dexie'
+import { getBusinessForCurrentUser, getCurrentSession, onAuthStateChange, signOut } from './lib/auth'
+import { cacheBusinessLocally, clearCachedBusiness, getCachedBusiness, setCurrentBusiness } from './lib/session'
+import { applyTheme } from './lib/theme'
+import { isSupabaseConfigured } from './lib/supabase'
 import { SyncStatusBar } from './components/SyncStatusBar'
 import { MenuList } from './components/MenuList'
 import { OrderPanel } from './components/OrderPanel'
 import { RecentOrders } from './components/RecentOrders'
 import { MenuAdmin } from './components/MenuAdmin'
 import { KitchenDisplay } from './components/KitchenDisplay'
+import { ThemeSettings } from './components/ThemeSettings'
+import { AuthScreen } from './components/AuthScreen'
 import './App.css'
 
-type View = 'orders' | 'kitchen' | 'admin'
+type View = 'orders' | 'kitchen' | 'admin' | 'appearance'
+type AuthStatus = 'loading' | 'signed-out' | 'needs-connection' | 'no-backend' | 'ready'
+
+async function bootstrapBusiness(business: Business): Promise<void> {
+  initDbForBusiness(business.id)
+  const local = await db.businesses.get(business.id)
+  const active = local && local.updatedAt > business.updatedAt ? local : business
+  await db.businesses.put(active)
+  setCurrentBusiness(active)
+  cacheBusinessLocally(active)
+  applyTheme(active.theme)
+}
 
 function App() {
+  const [authStatus, setAuthStatus] = useState<AuthStatus>('loading')
+  const [business, setBusiness] = useState<Business | null>(null)
   const [ready, setReady] = useState(false)
   const [bootError, setBootError] = useState<string | null>(null)
   const [cartLines, setCartLines] = useState<CartLine[]>([])
@@ -25,7 +51,88 @@ function App() {
   const syncStatus = useSyncStatus(ordersRefreshKey)
   const { categories, itemsByCategory, loading, error } = useMenu(menuRefreshKey)
 
+  // Resuelve la sesión y el negocio activo. Si no hay Supabase configurado,
+  // no hay auth que resolver — se deja pasar directo (modo local puro).
   useEffect(() => {
+    let cancelled = false
+
+    async function resolveSession() {
+      if (!isSupabaseConfigured()) {
+        setAuthStatus('no-backend')
+        return
+      }
+
+      const session = await getCurrentSession()
+      if (!session) {
+        if (!cancelled) setAuthStatus('signed-out')
+        return
+      }
+
+      const cached = getCachedBusiness()
+      if (cached && cached.ownerId === session.user.id) {
+        await bootstrapBusiness(cached)
+        if (!cancelled) {
+          setBusiness(cached)
+          setAuthStatus('ready')
+        }
+        return
+      }
+
+      if (!navigator.onLine) {
+        if (!cancelled) setAuthStatus('needs-connection')
+        return
+      }
+
+      try {
+        const fetched = await getBusinessForCurrentUser()
+        if (!fetched) {
+          if (!cancelled) setAuthStatus('signed-out')
+          return
+        }
+        await bootstrapBusiness(fetched)
+        if (!cancelled) {
+          setBusiness(fetched)
+          setAuthStatus('ready')
+        }
+      } catch (sessionError) {
+        if (!cancelled) {
+          setBootError(sessionError instanceof Error ? sessionError.message : 'No se pudo cargar tu negocio')
+        }
+      }
+    }
+
+    void resolveSession()
+
+    const unsubscribe = isSupabaseConfigured()
+      ? onAuthStateChange((event) => {
+          if (event === 'SIGNED_OUT') {
+            setCurrentBusiness(null)
+            clearCachedBusiness()
+            setBusiness(null)
+            setReady(false)
+            setAuthStatus('signed-out')
+          }
+        })
+      : () => {}
+
+    return () => {
+      cancelled = true
+      unsubscribe()
+    }
+  }, [])
+
+  async function handleSignedUp(newBusiness: Business) {
+    await bootstrapBusiness(newBusiness)
+    setBusiness(newBusiness)
+    setAuthStatus('ready')
+  }
+
+  async function handleSignOut() {
+    await signOut()
+  }
+
+  useEffect(() => {
+    if (authStatus !== 'ready') return
     let cancelled = false
 
     async function boot() {
@@ -46,7 +153,7 @@ function App() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [authStatus])
 
   useEffect(() => {
     if (!ready) return
@@ -58,6 +165,15 @@ function App() {
   useEffect(() => {
     return subscribeMenuChanges(() => {
       setMenuRefreshKey((key) => key + 1)
+    })
+  }, [])
+
+  // Si el tema o nombre del negocio cambió desde otro dispositivo, el pull
+  // avisa por aquí para refrescar el estado local y reaplicar el tema.
+  useEffect(() => {
+    return subscribeBusinessChanges((updated) => {
+      setBusiness(updated)
+      applyTheme(updated.theme)
     })
   }, [])
 
@@ -112,6 +228,44 @@ function App() {
     void runSync()
   }, [])
 
+  const handleBusinessThemeChanged = useCallback((updated: Business) => {
+    setBusiness(updated)
+    applyTheme(updated.theme)
+  }, [])
+
+  if (authStatus === 'loading') {
+    return (
+      <main className="app app--centered">
+        <p>Cargando…</p>
+      </main>
+    )
+  }
+
+  if (authStatus === 'no-backend') {
+    return (
+      <main className="app app--centered">
+        <p className="form-error">
+          Falta configurar Supabase (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY) — sin esto no hay
+          dónde iniciar sesión ni guardar tu negocio.
+        </p>
+      </main>
+    )
+  }
+
+  if (authStatus === 'needs-connection') {
+    return (
+      <main className="app app--centered">
+        <p className="form-error">
+          Necesitas conexión la primera vez que inicias sesión en este dispositivo.
+        </p>
+      </main>
+    )
+  }
+
+  if (authStatus === 'signed-out') {
+    return <AuthScreen onSignedUp={handleSignedUp} />
+  }
+
   if (bootError) {
     return (
       <main className="app app--centered">
@@ -142,10 +296,17 @@ function App() {
 
       <main className="app__main">
         <header className="hero">
-          <h1>Carta Offline</h1>
-          <p className="muted">
-            Menú y pedidos funcionan sin internet. Los pedidos se sincronizan solos al volver la conexión.
-          </p>
+          <div className="hero__row">
+            <div>
+              <h1>{business?.name ?? 'Carta Offline'}</h1>
+              <p className="muted">
+                Menú y pedidos funcionan sin internet. Los pedidos se sincronizan solos al volver la conexión.
+              </p>
+            </div>
+            <button type="button" className="link-button" onClick={handleSignOut}>
+              Cerrar sesión
+            </button>
+          </div>
         </header>
 
         <nav className="tabs">
@@ -169,6 +330,13 @@ function App() {
             onClick={() => setView('admin')}
           >
             Administrar menú
+          </button>
+          <button
+            type="button"
+            className={`tab ${view === 'appearance' ? 'tab--active' : ''}`}
+            onClick={() => setView('appearance')}
+          >
+            Apariencia
           </button>
         </nav>
 
@@ -194,6 +362,10 @@ function App() {
 
         {view === 'admin' && (
           <MenuAdmin refreshKey={menuRefreshKey} onMenuChanged={handleMenuChanged} />
+        )}
+
+        {view === 'appearance' && business && (
+          <ThemeSettings business={business} onThemeChanged={handleBusinessThemeChanged} />
         )}
       </main>
     </div>

@@ -1,5 +1,5 @@
 import type { Category, MenuItem, CartLine } from '../db/types'
-import { formatPrice } from '../services/menuService'
+import { formatPrice, getDefaultImageForCategory } from '../services/menuService'
 
 interface MenuListProps {
   categories: Category[]
@@ -35,14 +35,12 @@ export function MenuList({
                 const quantity = getQuantity(item.id)
                 return (
                   <li key={item.id} className="menu-item">
-                    {item.imageUrl && (
-                      <img
-                        className="menu-item__image"
-                        src={item.imageUrl}
-                        alt=""
-                        loading="lazy"
-                      />
-                    )}
+                    <img
+                      className="menu-item__image"
+                      src={item.imageUrl ?? getDefaultImageForCategory(category)}
+                      alt=""
+                      loading="lazy"
+                    />
                     <div className="menu-item__body">
                       <div className="menu-item__header">
                         <strong>{item.name}</strong>

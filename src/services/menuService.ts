@@ -1,20 +1,25 @@
 import { v4 as uuidv4 } from 'uuid'
 import { db } from '../db/dexie'
-import { seedCategories, seedMenuItems } from '../data/seedMenu'
-import type { Category, MenuItem } from '../db/types'
-import { DEMO_BUSINESS_ID } from '../lib/constants'
+import type { Category, ImageKind, MenuItem } from '../db/types'
+import { getCurrentBusinessId } from '../lib/session'
 
+const DEFAULT_IMAGE_BY_KIND: Record<ImageKind, string> = {
+  drink: '/images/defaults/drink.svg',
+  food: '/images/defaults/food.svg',
+  bakery: '/images/defaults/bakery.svg',
+  dessert: '/images/defaults/dessert.svg',
+  other: '/images/defaults/other.svg',
+}
+
+export function getDefaultImageForCategory(category: Category): string {
+  return DEFAULT_IMAGE_BY_KIND[category.defaultImageKind] ?? DEFAULT_IMAGE_BY_KIND.other
+}
+
+// Con multi-negocio cada cuenta empieza con menú vacío — no hay nada que
+// sembrar. Se conserva la función (llamada desde App.tsx) por si a futuro
+// se agrega una plantilla inicial opcional.
 export async function ensureMenuSeeded(): Promise<void> {
-  // En una transacción para que dos llamadas concurrentes (p. ej. el doble
-  // montaje de efectos de React StrictMode en desarrollo) no vean ambas
-  // categoryCount === 0 y terminen insertando el seed dos veces.
-  await db.transaction('rw', db.categories, db.menuItems, async () => {
-    const categoryCount = await db.categories.count()
-    if (categoryCount === 0) {
-      await db.categories.bulkAdd(seedCategories)
-      await db.menuItems.bulkAdd(seedMenuItems)
-    }
-  })
+  return Promise.resolve()
 }
 
 export async function getCategories(): Promise<Category[]> {
@@ -63,7 +68,10 @@ export async function getAllMenuItems(): Promise<MenuItem[]> {
   return items.sort((a, b) => a.sortOrder - b.sortOrder)
 }
 
-export async function createCategory(name: string): Promise<Category> {
+export async function createCategory(
+  name: string,
+  defaultImageKind: ImageKind = 'other',
+): Promise<Category> {
   const trimmedName = name.trim()
   if (!trimmedName) {
     throw new Error('El nombre de la categoría es obligatorio')
@@ -75,10 +83,11 @@ export async function createCategory(name: string): Promise<Category> {
 
   const category: Category = {
     id: uuidv4(),
-    businessId: DEMO_BUSINESS_ID,
+    businessId: getCurrentBusinessId(),
     name: trimmedName,
     sortOrder: nextSortOrder,
     isActive: true,
+    defaultImageKind,
     updatedAt: new Date().toISOString(),
     synced: false,
   }
@@ -89,7 +98,7 @@ export async function createCategory(name: string): Promise<Category> {
 
 export async function updateCategory(
   id: string,
-  changes: { name?: string; isActive?: boolean },
+  changes: { name?: string; isActive?: boolean; defaultImageKind?: ImageKind },
 ): Promise<void> {
   // Toda edición de menú refresca updatedAt y marca synced=false para que el
   // motor de sync la empuje (last-write-wins por updatedAt).
@@ -108,6 +117,10 @@ export async function updateCategory(
 
   if (changes.isActive !== undefined) {
     patch.isActive = changes.isActive
+  }
+
+  if (changes.defaultImageKind !== undefined) {
+    patch.defaultImageKind = changes.defaultImageKind
   }
 
   await db.categories.update(id, patch)
@@ -138,7 +151,7 @@ export async function createMenuItem(input: CreateMenuItemInput): Promise<MenuIt
 
   const item: MenuItem = {
     id: uuidv4(),
-    businessId: DEMO_BUSINESS_ID,
+    businessId: getCurrentBusinessId(),
     categoryId: input.categoryId,
     name: trimmedName,
     description: input.description?.trim() || null,
@@ -162,6 +175,7 @@ export async function updateMenuItem(
     priceCents?: number
     isAvailable?: boolean
     categoryId?: string
+    imageUrl?: string | null
   },
 ): Promise<void> {
   const patch: Partial<MenuItem> = {
@@ -194,6 +208,10 @@ export async function updateMenuItem(
 
   if (changes.categoryId !== undefined) {
     patch.categoryId = changes.categoryId
+  }
+
+  if (changes.imageUrl !== undefined) {
+    patch.imageUrl = changes.imageUrl
   }
 
   await db.menuItems.update(id, patch)

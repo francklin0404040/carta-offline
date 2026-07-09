@@ -1,7 +1,7 @@
 import { v4 as uuidv4 } from 'uuid'
 import { db } from '../db/dexie'
 import type { CartLine, KitchenStatus, Order, OrderItem } from '../db/types'
-import { DEMO_BUSINESS_ID } from '../lib/constants'
+import { getCurrentBusinessId } from '../lib/session'
 
 // Orden en que avanza un pedido en la cocina.
 const KITCHEN_FLOW: KitchenStatus[] = ['new', 'preparing', 'ready', 'delivered']
@@ -30,7 +30,7 @@ export async function createOrderLocally(input: CreateOrderInput): Promise<Order
 
   const order: Order = {
     id: orderId,
-    businessId: DEMO_BUSINESS_ID,
+    businessId: getCurrentBusinessId(),
     tableNumber: input.tableNumber.trim(),
     notes: input.notes?.trim() || null,
     status: 'active',

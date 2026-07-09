@@ -1,13 +1,15 @@
 import { db } from '../db/dexie'
-import type { Category, KitchenStatus, MenuItem, Order, OrderItem, OrderStatus } from '../db/types'
+import type { Business, Category, KitchenStatus, MenuItem, Order, OrderItem, OrderStatus } from '../db/types'
 import { isSupabaseConfigured, supabase } from '../lib/supabase'
 import { countUnsyncedOrders } from '../services/orderService'
 import type { SyncState, SyncStatus } from '../db/types'
-import { DEMO_BUSINESS_ID, SYNC_MAX_BACKOFF_MS, SYNC_POLL_INTERVAL_MS } from '../lib/constants'
+import { SYNC_MAX_BACKOFF_MS, SYNC_POLL_INTERVAL_MS } from '../lib/constants'
+import { cacheBusinessLocally, getCurrentBusiness, getCurrentBusinessId, setCurrentBusiness } from '../lib/session'
 
 type SyncListener = (status: SyncStatus) => void
 type MenuChangeListener = () => void
 type OrderChangeListener = () => void
+type BusinessChangeListener = (business: Business) => void
 
 let pollTimer: ReturnType<typeof setInterval> | null = null
 let retryTimer: ReturnType<typeof setTimeout> | null = null
@@ -40,6 +42,19 @@ export function subscribeOrderChanges(listener: OrderChangeListener): () => void
   orderChangeListeners.add(listener)
   return () => {
     orderChangeListeners.delete(listener)
+  }
+}
+
+const businessChangeListeners = new Set<BusinessChangeListener>()
+
+function notifyBusinessChanged(business: Business): void {
+  businessChangeListeners.forEach((listener) => listener(business))
+}
+
+export function subscribeBusinessChanges(listener: BusinessChangeListener): () => void {
+  businessChangeListeners.add(listener)
+  return () => {
+    businessChangeListeners.delete(listener)
   }
 }
 
@@ -116,6 +131,7 @@ function categoryToRemoteRow(category: Category) {
     name: category.name,
     sort_order: category.sortOrder,
     is_active: category.isActive,
+    default_image_kind: category.defaultImageKind,
     updated_at: category.updatedAt,
   }
 }
@@ -188,7 +204,7 @@ async function pullMenuFromSupabase(): Promise<boolean> {
   const { data: remoteCategories, error: categoriesError } = await supabase
     .from('categories')
     .select('*')
-    .eq('business_id', DEMO_BUSINESS_ID)
+    .eq('business_id', getCurrentBusinessId())
   if (categoriesError) {
     throw new Error(`Error al leer categorías remotas: ${categoriesError.message}`)
   }
@@ -204,6 +220,7 @@ async function pullMenuFromSupabase(): Promise<boolean> {
         name: row.name,
         sortOrder: row.sort_order,
         isActive: row.is_active,
+        defaultImageKind: row.default_image_kind,
         updatedAt: row.updated_at,
         synced: true,
       })
@@ -214,7 +231,7 @@ async function pullMenuFromSupabase(): Promise<boolean> {
   const { data: remoteItems, error: itemsError } = await supabase
     .from('menu_items')
     .select('*')
-    .eq('business_id', DEMO_BUSINESS_ID)
+    .eq('business_id', getCurrentBusinessId())
   if (itemsError) {
     throw new Error(`Error al leer ítems remotos: ${itemsError.message}`)
   }
@@ -242,6 +259,75 @@ async function pullMenuFromSupabase(): Promise<boolean> {
   }
 
   return changedAnything
+}
+
+// El negocio ya existe remotamente desde que se creó la cuenta — nunca se
+// crea desde el motor de sync, solo se actualiza (tema/nombre).
+async function pushUnsyncedBusiness(): Promise<void> {
+  if (!supabase) {
+    throw new Error('Supabase no está configurado.')
+  }
+
+  const business = await db.businesses.get(getCurrentBusinessId())
+  if (!business || business.synced) {
+    return
+  }
+
+  const { error } = await supabase
+    .from('businesses')
+    .update({ name: business.name, theme: business.theme, updated_at: business.updatedAt })
+    .eq('id', business.id)
+
+  if (error) {
+    throw new Error(`Error al sincronizar el negocio: ${error.message}`)
+  }
+
+  await db.businesses.update(business.id, { synced: true })
+}
+
+// LWW por updated_at, igual que el menú. Devuelve true si cambió algo local
+// para que la UI (nombre del negocio, tema) se refresque.
+async function pullBusinessFromSupabase(): Promise<boolean> {
+  if (!supabase) {
+    throw new Error('Supabase no está configurado.')
+  }
+
+  const businessId = getCurrentBusinessId()
+  const { data, error } = await supabase
+    .from('businesses')
+    .select('*')
+    .eq('id', businessId)
+    .maybeSingle()
+
+  if (error) {
+    throw new Error(`Error al leer el negocio remoto: ${error.message}`)
+  }
+  if (!data) {
+    return false
+  }
+
+  const local = await db.businesses.get(businessId)
+  const remoteIsNewer =
+    !local || new Date(data.updated_at).getTime() > new Date(local.updatedAt).getTime()
+  if (!remoteIsNewer) {
+    return false
+  }
+
+  const updated: Business = {
+    id: data.id,
+    ownerId: data.owner_id,
+    name: data.name,
+    slug: data.slug,
+    theme: data.theme,
+    updatedAt: data.updated_at,
+    synced: true,
+  }
+
+  await db.businesses.put(updated)
+  setCurrentBusiness(updated)
+  cacheBusinessLocally(updated)
+  notifyBusinessChanged(updated)
+  return true
 }
 
 async function pushOrderToSupabase(order: Order, items: OrderItem[]): Promise<void> {
@@ -322,7 +408,7 @@ async function pullOrdersFromSupabase(): Promise<boolean> {
   const { data: remoteOrders, error: ordersError } = await supabase
     .from('orders')
     .select('*')
-    .eq('business_id', DEMO_BUSINESS_ID)
+    .eq('business_id', getCurrentBusinessId())
   if (ordersError) {
     throw new Error(`Error al leer pedidos remotos: ${ordersError.message}`)
   }
@@ -382,12 +468,21 @@ export async function runSync(): Promise<boolean> {
     return false
   }
 
+  if (!getCurrentBusiness()) {
+    syncState = 'idle'
+    lastError = null
+    await notifyListeners()
+    return false
+  }
+
   isSyncing = true
   syncState = 'syncing'
   lastError = null
   await notifyListeners()
 
   try {
+    await pushUnsyncedBusiness()
+
     // El menú se empuja antes que los pedidos: un ítem creado offline puede
     // estar referenciado por order_items (FK menu_item_id), así que debe existir
     // en Supabase antes de subir los pedidos que lo usan.
@@ -403,6 +498,8 @@ export async function runSync(): Promise<boolean> {
 
     // Después de empujar lo nuestro, traemos cambios remotos (last-write-wins).
     // Si algo cambió local, avisamos para refrescar la UI correspondiente.
+    await pullBusinessFromSupabase()
+
     const menuChanged = await pullMenuFromSupabase()
     if (menuChanged) {
       notifyMenuChanged()

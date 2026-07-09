@@ -1,14 +1,15 @@
 import Dexie, { type Table } from 'dexie'
-import type { Category, MenuItem, Order, OrderItem } from './types'
+import type { Business, Category, MenuItem, Order, OrderItem } from './types'
 
 export class CartaDatabase extends Dexie {
+  businesses!: Table<Business, string>
   categories!: Table<Category, string>
   menuItems!: Table<MenuItem, string>
   orders!: Table<Order, string>
   orderItems!: Table<OrderItem, string>
 
-  constructor() {
-    super('carta-offline')
+  constructor(name: string) {
+    super(name)
 
     this.version(1).stores({
       categories: 'id, businessId, sortOrder, updatedAt, synced',
@@ -33,7 +34,23 @@ export class CartaDatabase extends Dexie {
             }
           })
       })
+
+    // v3: tabla local del negocio (nombre, tema). Un solo registro — el dueño
+    // de esta base de datos local (ver initDbForBusiness).
+    this.version(3).stores({
+      businesses: 'id, updatedAt, synced',
+    })
   }
 }
 
-export const db = new CartaDatabase()
+// La base local vive con nombre por negocio ("carta-offline-{businessId}") para
+// que dos cuentas distintas en el mismo navegador no compartan datos. Antes de
+// resolver sesión (o sin Supabase configurado) apunta a una base "anónima"
+// vacía — nunca se le escribe nada, pero evita que los hooks que corren antes
+// del login (useMenu, useSyncStatus) truenen por `db` indefinido.
+export let db: CartaDatabase = new CartaDatabase('carta-offline-anonymous')
+
+export function initDbForBusiness(businessId: string): CartaDatabase {
+  db = new CartaDatabase(`carta-offline-${businessId}`)
+  return db
+}

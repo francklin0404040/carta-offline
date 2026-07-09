@@ -7,7 +7,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg', 'images/*.svg'],
+      includeAssets: ['favicon.svg', 'images/**/*.svg'],
       manifest: {
         name: 'Carta Offline',
         short_name: 'Carta',
