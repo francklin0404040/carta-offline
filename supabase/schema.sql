@@ -201,6 +201,25 @@ create policy "order_items_insert_own" on order_items
   );
 
 -- ---------------------------------------------------------------------------
+-- Lectura pública: la carta de un negocio (nombre, tema, categorías activas,
+-- ítems disponibles) para la vista de solo lectura en /menu/{slug} — sin
+-- login. Son políticas adicionales de SELECT (Postgres las combina con OR con
+-- las de arriba), así que no afectan lo que ya puede ver el dueño. Pedidos y
+-- líneas de pedido NUNCA son públicos.
+-- ---------------------------------------------------------------------------
+drop policy if exists "businesses_select_public" on businesses;
+create policy "businesses_select_public" on businesses
+  for select using (true);
+
+drop policy if exists "categories_select_public" on categories;
+create policy "categories_select_public" on categories
+  for select using (is_active = true);
+
+drop policy if exists "menu_items_select_public" on menu_items;
+create policy "menu_items_select_public" on menu_items
+  for select using (is_available = true);
+
+-- ---------------------------------------------------------------------------
 -- Storage: bucket público para fotos de ítems del menú. Público para que las
 -- fotos se puedan mostrar con un <img src> simple; solo el dueño del negocio
 -- puede subir/editar/borrar dentro de su propia carpeta ({business_id}/...).
