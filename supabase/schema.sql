@@ -220,6 +220,67 @@ create policy "menu_items_select_public" on menu_items
   for select using (is_available = true);
 
 -- ---------------------------------------------------------------------------
+-- Pedidos desde la carta pública (cliente anónimo, sin login).
+--
+-- Solo INSERT, y solo para el rol `anon`. El cliente NO puede leer pedidos
+-- (no hay policy de select para anon: sigue mandando `orders_select_own`), ni
+-- actualizarlos ni borrarlos — cancelar un pedido sigue siendo del dueño.
+--
+-- Mitigaciones dentro del WITH CHECK:
+--   * un pedido nace 'active'/'new' y sin cancelled_at: nadie puede inyectar
+--     un pedido ya "entregado" o pre-cancelado;
+--   * límites de longitud en mesa y nota, para que el insert no sea un vector
+--     de basura de tamaño arbitrario;
+--   * los ítems deben pertenecer al MISMO negocio que el pedido — así nadie
+--     mezcla el menú de un negocio en el pedido de otro.
+--
+-- Lo que esto NO cubre: un atacante con la URL pública puede seguir creando
+-- pedidos falsos válidos (spam). Eso necesita rate limiting real (Edge Function,
+-- captcha o WAF), no RLS. Queda anotado como pendiente.
+--
+-- Nota: a propósito NO validamos unit_price_cents contra menu_items.price_cents.
+-- Sería tentador, pero rompería el offline-first: un pedido creado sin conexión
+-- y subido después de que el dueño cambió el precio sería rechazado para siempre.
+-- El precio de la línea es un snapshot, y el dueño ve el pedido antes de cobrar.
+-- ---------------------------------------------------------------------------
+do $$ begin
+  alter table orders add constraint orders_table_number_len
+    check (char_length(table_number) between 1 and 16);
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  alter table orders add constraint orders_notes_len
+    check (notes is null or char_length(notes) <= 200);
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  alter table order_items add constraint order_items_quantity_max
+    check (quantity <= 99);
+exception when duplicate_object then null; end $$;
+
+drop policy if exists "orders_insert_public" on orders;
+create policy "orders_insert_public" on orders
+  for insert to anon
+  with check (
+    status = 'active'
+    and kitchen_status = 'new'
+    and cancelled_at is null
+  );
+
+drop policy if exists "order_items_insert_public" on order_items;
+create policy "order_items_insert_public" on order_items
+  for insert to anon
+  with check (
+    exists (
+      select 1
+      from orders o
+      join menu_items mi on mi.id = order_items.menu_item_id
+      where o.id = order_items.order_id
+        and mi.business_id = o.business_id
+    )
+  );
+
+-- ---------------------------------------------------------------------------
 -- Storage: bucket público para fotos de ítems del menú. Público para que las
 -- fotos se puedan mostrar con un <img src> simple; solo el dueño del negocio
 -- puede subir/editar/borrar dentro de su propia carpeta ({business_id}/...).

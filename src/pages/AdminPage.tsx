@@ -1,29 +1,29 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { Business, CartLine, MenuItem } from './db/types'
-import { ensureMenuSeeded } from './services/menuService'
-import { useMenu } from './hooks/useMenu'
-import { useSyncStatus } from './hooks/useSyncStatus'
+import type { Business, CartLine, MenuItem } from '../db/types'
+import { ensureMenuSeeded } from '../services/menuService'
+import { useMenu } from '../hooks/useMenu'
+import { useSyncStatus } from '../hooks/useSyncStatus'
 import {
   runSync,
   startSyncEngine,
   subscribeBusinessChanges,
   subscribeMenuChanges,
   subscribeOrderChanges,
-} from './sync/syncEngine'
-import { db, initDbForBusiness } from './db/dexie'
-import { getBusinessForCurrentUser, getCurrentSession, onAuthStateChange, signOut } from './lib/auth'
-import { cacheBusinessLocally, clearCachedBusiness, getCachedBusiness, setCurrentBusiness } from './lib/session'
-import { applyTheme } from './lib/theme'
-import { isSupabaseConfigured } from './lib/supabase'
-import { SyncStatusBar } from './components/SyncStatusBar'
-import { MenuList } from './components/MenuList'
-import { OrderPanel } from './components/OrderPanel'
-import { RecentOrders } from './components/RecentOrders'
-import { MenuAdmin } from './components/MenuAdmin'
-import { KitchenDisplay } from './components/KitchenDisplay'
-import { ThemeSettings } from './components/ThemeSettings'
-import { AuthScreen } from './components/AuthScreen'
-import './App.css'
+} from '../sync/syncEngine'
+import { db, initDbForBusiness } from '../db/dexie'
+import { getBusinessForCurrentUser, getCurrentSession, onAuthStateChange, signOut } from '../lib/auth'
+import { cacheBusinessLocally, clearCachedBusiness, getCachedBusiness, setCurrentBusiness } from '../lib/session'
+import { applyTheme } from '../lib/theme'
+import { isSupabaseConfigured } from '../lib/supabase'
+import { SyncStatusBar } from '../components/SyncStatusBar'
+import { MenuList } from '../components/MenuList'
+import { OrderPanel } from '../components/OrderPanel'
+import { RecentOrders } from '../components/RecentOrders'
+import { MenuAdmin } from '../components/MenuAdmin'
+import { KitchenDisplay } from '../components/KitchenDisplay'
+import { ThemeSettings } from '../components/ThemeSettings'
+import { AuthScreen } from '../components/AuthScreen'
+import '../App.css'
 
 type View = 'orders' | 'kitchen' | 'admin' | 'appearance'
 type AuthStatus = 'loading' | 'signed-out' | 'needs-connection' | 'no-backend' | 'ready'
@@ -38,7 +38,7 @@ async function bootstrapBusiness(business: Business): Promise<void> {
   applyTheme(active.theme)
 }
 
-function App() {
+export function AdminPage() {
   const [authStatus, setAuthStatus] = useState<AuthStatus>('loading')
   const [business, setBusiness] = useState<Business | null>(null)
   const [ready, setReady] = useState(false)
@@ -302,6 +302,14 @@ function App() {
               <p className="muted">
                 Menú y pedidos funcionan sin internet. Los pedidos se sincronizan solos al volver la conexión.
               </p>
+              {business && (
+                <p className="muted">
+                  Carta para clientes:{' '}
+                  <a href={`/menu/${business.slug}`} target="_blank" rel="noreferrer">
+                    /menu/{business.slug}
+                  </a>
+                </p>
+              )}
             </div>
             <button type="button" className="link-button" onClick={handleSignOut}>
               Cerrar sesión
@@ -371,5 +379,3 @@ function App() {
     </div>
   )
 }
-
-export default App

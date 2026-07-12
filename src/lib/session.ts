@@ -50,3 +50,27 @@ export function clearCachedBusiness(): void {
     // ignorar
   }
 }
+
+// --- Carta pública ----------------------------------------------------------
+// El cliente anónimo no tiene sesión, así que no puede preguntarle a Supabase
+// "¿a qué negocio pertenezco?". Guardamos el negocio por slug para poder abrir
+// su base local (que se llama por businessId) sin red en visitas repetidas.
+// Clave distinta a la del dueño: en el mismo navegador pueden convivir.
+const PUBLIC_CACHE_PREFIX = 'carta-offline:public-business:'
+
+export function cachePublicBusiness(slug: string, business: Business): void {
+  try {
+    localStorage.setItem(PUBLIC_CACHE_PREFIX + slug, JSON.stringify(business))
+  } catch {
+    // Sin localStorage solo se pierde el arranque offline en la primera carga.
+  }
+}
+
+export function getCachedPublicBusiness(slug: string): Business | null {
+  try {
+    const raw = localStorage.getItem(PUBLIC_CACHE_PREFIX + slug)
+    return raw ? (JSON.parse(raw) as Business) : null
+  } catch {
+    return null
+  }
+}

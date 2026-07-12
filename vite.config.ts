@@ -28,6 +28,11 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        // Con react-router, /admin y /menu/:slug no son archivos reales. Sin
+        // conexión el service worker tiene que responderlas con index.html para
+        // que el router las resuelva — es el equivalente offline del rewrite
+        // que hace Vercel cuando sí hay red.
+        navigateFallback: '/index.html',
         runtimeCaching: [
           {
             urlPattern: ({ request }) => request.destination === 'image',

@@ -54,3 +54,13 @@ export function initDbForBusiness(businessId: string): CartaDatabase {
   db = new CartaDatabase(`carta-offline-${businessId}`)
   return db
 }
+
+// Base local de la carta pública (ruta `/`). Va en un nombre distinto al del
+// dueño a propósito: si el dueño abre la carta en el mismo navegador donde
+// administra, el cliente anónimo no debe compartir tabla de pedidos con él —
+// el admin hace pull de TODOS los pedidos del negocio, y esos no tienen por
+// qué quedar en la base que usa la vista pública.
+export function initPublicDbForBusiness(businessId: string): CartaDatabase {
+  db = new CartaDatabase(`carta-offline-public-${businessId}`)
+  return db
+}
