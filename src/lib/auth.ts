@@ -89,12 +89,17 @@ export async function signUp(
   return { business: remoteRowToBusiness(businessRow), needsEmailConfirmation: false }
 }
 
-export async function signIn(email: string, password: string): Promise<void> {
+export async function signIn(email: string, password: string): Promise<Business | null> {
   const client = requireSupabase()
   const { error } = await client.auth.signInWithPassword({ email, password })
   if (error) {
     throw new Error(error.message)
   }
+  // signInWithPassword ya dejó la sesión activa en el cliente, así que ya
+  // podemos traer el negocio del usuario y devolverlo. Antes esto se delegaba
+  // a un evento onAuthStateChange que nadie escuchaba para SIGNED_IN — por eso
+  // iniciar sesión "no hacía nada".
+  return getBusinessForCurrentUser()
 }
 
 export async function signOut(): Promise<void> {
@@ -120,9 +125,25 @@ export function onAuthStateChange(
 
 // Trae el negocio del usuario autenticado. Devuelve null si el usuario no
 // tiene negocio todavía (no debería pasar salvo estado inconsistente).
+//
+// Filtra por owner_id a mano a propósito: la política `businesses_select_public`
+// (using true), que existe para la carta pública, deja que cualquier request lea
+// TODOS los negocios. Sin este filtro, `.maybeSingle()` traería más de una fila
+// en cuanto exista más de una cuenta y fallaría. RLS ya no basta para acotarlo.
 export async function getBusinessForCurrentUser(): Promise<Business | null> {
   const client = requireSupabase()
-  const { data, error } = await client.from('businesses').select('*').maybeSingle()
+  const {
+    data: { session },
+  } = await client.auth.getSession()
+  if (!session) {
+    return null
+  }
+
+  const { data, error } = await client
+    .from('businesses')
+    .select('*')
+    .eq('owner_id', session.user.id)
+    .maybeSingle()
   if (error) {
     throw new Error(`No se pudo cargar el negocio: ${error.message}`)
   }

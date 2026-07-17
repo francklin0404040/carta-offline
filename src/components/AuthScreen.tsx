@@ -25,8 +25,12 @@ export function AuthScreen({ onSignedUp }: AuthScreenProps) {
 
     try {
       if (mode === 'signin') {
-        await signIn(email, password)
-        // App.tsx escucha onAuthStateChange y toma el negocio desde ahí.
+        const business = await signIn(email, password)
+        if (business) {
+          onSignedUp(business)
+        } else {
+          throw new Error('Esta cuenta no tiene un negocio asociado.')
+        }
       } else {
         if (!businessName.trim()) {
           throw new Error('Ponle un nombre a tu negocio')
